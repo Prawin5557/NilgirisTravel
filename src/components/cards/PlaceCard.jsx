@@ -16,13 +16,21 @@ function PlaceCard({ item }) {
       layout
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
-      whileHover={{ y: -12 }}
+      whileHover={{ y: -8 }}
       transition={{ type: "spring", stiffness: 260, damping: 20 }}
       onClick={() => navigate(`/details/${item.id}`)}
-      className="group relative cursor-pointer rounded-[2.5rem] border border-slate-100 bg-white p-3 shadow-sm transition-all duration-500 hover:shadow-2xl hover:shadow-blue-900/10"
+      className="card-premium-interactive group relative overflow-hidden aspect-card"
     >
-      <div className="relative h-64 w-full overflow-hidden rounded-[2rem] bg-slate-100">
-        <img src={item.image} alt={item.title} className="h-full w-full object-cover transition-transform duration-1000 group-hover:scale-110" loading="lazy" />
+      <div className="relative h-full w-full overflow-hidden rounded-[2rem] bg-slate-100">
+        <img
+          src={item.image}
+          alt={item.title}
+          className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-110"
+          loading="lazy"
+          decoding="async"
+          width="550"
+          height="410"
+        />
         <div className="absolute inset-0 bg-gradient-to-t from-slate-900/60 via-transparent to-transparent opacity-0 transition-opacity duration-500 group-hover:opacity-100" />
 
         <div className="absolute left-4 top-4 flex flex-col gap-2">
@@ -58,8 +66,8 @@ function PlaceCard({ item }) {
       <div className="px-4 py-6">
         <div className="mb-2 flex items-start justify-between">
           <div>
-            <h3 className="text-xl font-black leading-tight tracking-tight text-slate-900 transition-colors group-hover:text-blue-600">{item.title}</h3>
-            <div className="mt-1.5 flex items-center gap-1.5 text-slate-400">
+            <h3 className="text-premium text-lg group-hover:text-blue-600 transition-colors duration-300">{item.title}</h3>
+            <div className="mt-1.5 flex items-center gap-1.5 text-muted-premium text-sm">
               <MapPin size={14} className="text-blue-500" />
               <span className="text-xs font-bold uppercase tracking-wider">{item.location}</span>
             </div>

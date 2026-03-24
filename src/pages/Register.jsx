@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { User, Mail, Lock, Eye, EyeOff, Briefcase, CheckCircle2 } from "lucide-react";
+import { User, Mail, Lock, Eye, EyeOff, CheckCircle2, ArrowRight } from "lucide-react";
 import { registerUser } from "../services/authService";
 import { toast } from "sonner";
 import { useAuth } from "../context/AuthContext";
@@ -123,31 +123,87 @@ export default function Register() {
 
             <div className="group relative">
               <div className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-blue-600 transition-colors"><User size={18} /></div>
-              <input type="text" placeholder="Full Name" required className="w-full bg-white border border-slate-200 rounded-2xl py-4 pl-12 pr-4 outline-none focus:ring-4 focus:ring-blue-500/10 transition-all font-bold" onChange={(e) => setForm({...form, name: e.target.value})} />
+              <input 
+                type="text" 
+                placeholder="Full Name" 
+                value={form.name}
+                required 
+                className="w-full bg-white border border-slate-200 rounded-2xl py-4 pl-12 pr-4 outline-none focus:ring-4 focus:ring-blue-500/10 transition-all font-bold text-slate-800" 
+                onChange={(e) => setForm({...form, name: e.target.value})} 
+              />
             </div>
 
             <div className="group relative">
               <div className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-blue-600 transition-colors"><Mail size={18} /></div>
-              <input type="email" placeholder="Email Address" required className="w-full bg-white border border-slate-200 rounded-2xl py-4 pl-12 pr-4 outline-none focus:ring-4 focus:ring-blue-500/10 transition-all font-bold" onChange={(e) => setForm({...form, email: e.target.value})} />
+              <input 
+                type="email" 
+                placeholder="Email Address" 
+                value={form.email}
+                required 
+                className="w-full bg-white border border-slate-200 rounded-2xl py-4 pl-12 pr-4 outline-none focus:ring-4 focus:ring-blue-500/10 transition-all font-bold text-slate-800" 
+                onChange={(e) => setForm({...form, email: e.target.value})} 
+              />
             </div>
 
             <div className="group relative">
-              <div className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-blue-600 transition-colors"><Briefcase size={18} /></div>
-              <input type="tel" placeholder="Phone Number" required className="w-full bg-white border border-slate-200 rounded-2xl py-4 pl-12 pr-4 outline-none focus:ring-4 focus:ring-blue-500/10 transition-all font-bold" onChange={(e) => setForm({...form, phone: e.target.value})} />
+              <div className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-blue-600 transition-colors"><User size={18} /></div>
+              <input 
+                type="tel" 
+                placeholder="Phone Number (10 digits)" 
+                value={form.phone}
+                pattern="[0-9]{10}"
+                required 
+                className="w-full bg-white border border-slate-200 rounded-2xl py-4 pl-12 pr-4 outline-none focus:ring-4 focus:ring-blue-500/10 transition-all font-bold text-slate-800" 
+                onChange={(e) => setForm({...form, phone: e.target.value})} 
+              />
             </div>
 
             <div className="group relative">
               <div className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-blue-600 transition-colors"><Lock size={18} /></div>
-              <input type={showPass ? "text" : "password"} placeholder="Password" required className="w-full bg-white border border-slate-200 rounded-2xl py-4 pl-12 pr-4 outline-none focus:ring-4 focus:ring-blue-500/10 transition-all font-bold" onChange={(e) => setForm({...form, password: e.target.value})} />
-              <button type="button" onClick={() => setShowPass(!showPass)} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-blue-600">{showPass ? <EyeOff size={18}/> : <Eye size={18}/>}</button>
+              <input 
+                type={showPass ? "text" : "password"} 
+                placeholder="Password (min 6 characters)" 
+                value={form.password}
+                minLength="6"
+                required 
+                className="w-full bg-white border border-slate-200 rounded-2xl py-4 pl-12 pr-12 outline-none focus:ring-4 focus:ring-blue-500/10 transition-all font-bold text-slate-800" 
+                onChange={(e) => setForm({...form, password: e.target.value})} 
+              />
+              <button type="button" onClick={() => setShowPass(!showPass)} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-blue-600 transition-colors">{showPass ? <EyeOff size={18}/> : <Eye size={18}/>}</button>
             </div>
+            <p className="ml-2 text-[10px] font-bold text-slate-400">Password must be at least 6 characters</p>
 
-            <button disabled={isLoading} className="w-full py-4 rounded-2xl font-black text-white bg-slate-900 hover:bg-blue-600 shadow-xl transition-all">
-              {isLoading ? "Creating Account..." : "Register Now"}
-            </button>
+            <motion.button 
+              whileTap={{ scale: 0.98 }}
+              disabled={isLoading} 
+              type="submit"
+              className="w-full py-4 rounded-2xl font-black text-white bg-slate-900 hover:bg-blue-600 disabled:bg-slate-400 disabled:cursor-not-allowed shadow-xl shadow-slate-200 transition-all flex items-center justify-center gap-3"
+            >
+              {isLoading ? (
+                <>
+                  <div className="w-5 h-5 border-3 border-white/30 border-t-white rounded-full animate-spin" />
+                  Creating Account...
+                </>
+              ) : (
+                <>
+                  Register Now
+                  <ArrowRight size={18} />
+                </>
+              )}
+            </motion.button>
           </form>
 
-          <p className="mt-8 text-center text-slate-500 font-medium">Already registered? <Link to="/login" className="text-blue-600 font-black hover:underline">Sign In</Link></p>
+          <div className="mt-8 pt-6 border-t border-slate-100 flex flex-col items-center gap-3 text-center">
+            <p className="text-slate-500 font-medium">
+              Already have an account? 
+              <Link to="/login" className="ml-2 text-blue-600 font-black hover:underline underline-offset-4">
+                Sign In
+              </Link>
+            </p>
+            <div className="flex items-center gap-2 text-[10px] font-black text-slate-300 uppercase tracking-[0.2em]">
+              <CheckCircle2 size={14} /> Secured by Nilgiris Systems
+            </div>
+          </div>
         </div>
       </div>
     </div>

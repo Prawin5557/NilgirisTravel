@@ -106,34 +106,7 @@ export default function Packages() {
 
   return (
     <div className="min-h-screen bg-[#f8fafc] pb-20">
-      <section className="relative overflow-hidden bg-slate-950">
-        <div className="absolute inset-0">
-          <img
-            src="https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?q=80&w=2000"
-            className="h-full w-full object-cover opacity-45"
-            alt="Nilgiris landscape"
-          />
-          <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(2,6,23,0.6)_0%,rgba(15,23,42,0.56)_42%,rgba(248,250,252,0.96)_86%,rgba(248,250,252,1)_100%)]" />
-        </div>
-
-        <div className="relative mx-auto max-w-7xl px-6 pb-24 pt-16 md:pb-28 md:pt-24">
-          <div className="max-w-4xl">
-            <div className="inline-flex items-center gap-2 rounded-full border border-blue-300/20 bg-blue-500/15 px-5 py-2 text-[10px] font-black uppercase tracking-[0.35em] text-blue-200 backdrop-blur-md">
-              <Sparkles size={14} />
-              Curated Journeys
-            </div>
-            <h1 className="mt-6 text-5xl font-black tracking-tight text-white md:text-7xl">
-              Bespoke Nilgiris Packages
-            </h1>
-            <p className="mt-5 max-w-2xl text-lg font-medium leading-relaxed text-slate-200">
-              Family escapes, honeymoon stays, and experience-led itineraries with direct billing,
-              centralized booking updates, and downloadable invoices.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      <div className="mx-auto -mt-12 max-w-7xl px-6 md:-mt-14">
+      <div className="mx-auto max-w-7xl px-6 py-8">
         <div className="relative z-10 rounded-[2.5rem] border border-white/80 bg-white/90 p-6 shadow-[0_24px_80px_rgba(15,23,42,0.12)] backdrop-blur-xl">
           <div className="grid gap-5 xl:grid-cols-[1.4fr,0.8fr,0.8fr]">
             <div>

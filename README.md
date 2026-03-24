@@ -1,3 +1,9 @@
+# Nilgiris Travel Demo (Frontend-only)
+
+> Frontend-only demo mode with mock data and role-based dashboards (User, Partner, Admin).
+
+> Backend code is intentionally excluded; connect backend later via `VITE_API_BASE_URL` when ready.
+
 # React + Vite
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.

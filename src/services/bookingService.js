@@ -73,7 +73,9 @@ export async function createBooking(payload) {
 
     let response;
     if (isDemoMode) {
-      response = await demoCreateUnifiedBooking(sanitizedPayload);
+      const demoResponse = await demoCreateUnifiedBooking(sanitizedPayload);
+      // demoCreateUnifiedBooking returns { data: booking }, while API route returns booking directly in data.
+      response = demoResponse?.data || demoResponse;
     } else {
       const apiResponse = await apiClient.post("/bookings", sanitizedPayload);
       response = apiResponse.data;

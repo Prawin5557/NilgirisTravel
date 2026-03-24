@@ -70,7 +70,8 @@ export async function loginUser({ email, password }) {
 
     let response;
     if (isDemoMode) {
-      response = await demoLogin(payload);
+      const demoResponse = await demoLogin(payload);
+      response = demoResponse?.data;
     } else {
       const apiResponse = await apiClient.post("/auth/login", payload);
       response = apiResponse.data;
@@ -123,7 +124,8 @@ export async function registerUser({ name, email, phone, password, accountType =
 
     let response;
     if (isDemoMode) {
-      response = await demoRegister(payload);
+      const demoResponse = await demoRegister(payload);
+      response = demoResponse?.data;
     } else {
       const apiResponse = await apiClient.post("/auth/register", payload);
       response = apiResponse.data;

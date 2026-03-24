@@ -34,9 +34,12 @@ export default function Booking() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { addBooking } = useBooking();
+  const [currentStep, setCurrentStep] = useState(1);
   const [paymentMethod, setPaymentMethod] = useState("upi");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [completedBooking, setCompletedBooking] = useState(null);
+  const [couponCode, setCouponCode] = useState("");
+  const [discount, setDiscount] = useState(0);
   const [form, setForm] = useState({
     travelerName: user?.name || "",
     travelerEmail: user?.email || "",
@@ -48,6 +51,12 @@ export default function Booking() {
   });
 
   const draft = useMemo(() => state || null, [state]);
+
+  const steps = [
+    { id: 1, title: "Traveler Details", icon: User },
+    { id: 2, title: "Billing & Payment", icon: CreditCard },
+    { id: 3, title: "Confirmation", icon: CheckCircle2 },
+  ];
 
   useEffect(() => {
     if (!draft) return;
@@ -62,21 +71,19 @@ export default function Booking() {
     }));
   }, [draft]);
 
-  if (!draft) {
-    return (
-      <div className="min-h-screen bg-[#F8FAFC] px-6 py-20">
-        <div className="mx-auto max-w-3xl rounded-[2rem] border border-slate-100 bg-white p-12 text-center">
-          <h1 className="text-3xl font-black text-slate-900">Billing details unavailable</h1>
-          <p className="mt-3 text-slate-500">Start from a booking flow to continue to payment.</p>
-          <button onClick={() => navigate("/")} className="mt-8 rounded-2xl bg-slate-900 px-8 py-4 font-black text-white transition hover:bg-blue-600">
-            Go Home
-          </button>
-        </div>
-      </div>
-    );
-  }
+  const applyCoupon = () => {
+    if (couponCode.toUpperCase() === "NILGIRIS20") {
+      setDiscount(0.2);
+      toast.success("Coupon applied! 20% discount added.");
+    } else {
+      setDiscount(0);
+      toast.error("Invalid coupon code.");
+    }
+  };
 
-  const amount = Number(draft.totalAmount || draft.total || 0);
+  const amount = Number(draft?.totalAmount || draft?.total || 0);
+  const discountedAmount = amount * (1 - discount);
+  const finalAmount = Math.max(0, discountedAmount);
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -102,18 +109,20 @@ export default function Booking() {
 
     setIsSubmitting(true);
     try {
-      const response = await createBooking({
+      const createdBooking = await createBooking({
         ...draft,
         ...form,
         paymentMethod,
-        totalAmount: amount,
+        totalAmount: finalAmount * 1.18, // Include taxes
+        discount: discount * 100,
       });
 
-      addBooking(response.data);
-      setCompletedBooking(response.data);
+      addBooking(createdBooking);
+      setCompletedBooking(createdBooking);
       toast.success("Payment completed and booking confirmed.");
     } catch (error) {
-      toast.error(error.response?.data?.error || "Unable to complete booking.");
+      const errMessage = error?.message || error?.response?.data?.error || "Unable to complete booking.";
+      toast.error(errMessage);
     } finally {
       setIsSubmitting(false);
     }
@@ -173,94 +182,342 @@ export default function Booking() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] pb-16">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50/30 pb-16">
       <div className="mx-auto max-w-7xl px-6 py-10">
-        <button onClick={() => navigate(-1)} className="mb-8 flex items-center gap-2 text-sm font-black text-slate-500 transition hover:text-blue-600">
+        <button onClick={() => navigate(-1)} className="mb-8 flex items-center gap-2 text-sm font-black text-slate-500 transition hover:text-[#0EA5E9]">
           <ArrowLeft size={16} /> Back
         </button>
 
         <div className="mb-8">
-          <p className="text-[11px] font-black uppercase tracking-[0.3em] text-blue-600">Billing & Payment</p>
-          <h1 className="mt-2 text-4xl font-black text-slate-900">Complete your booking</h1>
-          <p className="mt-2 text-slate-500">Payment, invoice, booking updates, SMS, and email confirmation are handled in one flow.</p>
+          <p className="text-xs font-black uppercase tracking-widest text-[#0EA5E9]">Secure Booking</p>
+          <h1 className="mt-2 text-4xl font-black text-slate-900">Complete your reservation</h1>
+          <p className="mt-2 text-slate-600">Multi-step booking with instant confirmation and premium support</p>
+        </div>
+
+        {/* Step Indicator */}
+        <div className="mb-12 flex items-center justify-center">
+          <div className="flex items-center gap-4">
+            {steps.map((step, index) => {
+              const Icon = step.icon;
+              const isActive = currentStep === step.id;
+              const isCompleted = currentStep > step.id;
+              return (
+                <div key={step.id} className="flex items-center gap-4">
+                  <motion.div
+                    initial={{ scale: 0 }}
+                    animate={{ scale: 1 }}
+                    className={`flex h-12 w-12 items-center justify-center rounded-full border-2 transition-all ${
+                      isCompleted
+                        ? 'border-[#0EA5E9] bg-[#0EA5E9] text-white'
+                        : isActive
+                        ? 'border-[#0EA5E9] bg-white text-[#0EA5E9] shadow-lg'
+                        : 'border-slate-300 bg-white text-slate-400'
+                    }`}
+                  >
+                    <Icon size={20} />
+                  </motion.div>
+                  <div className={`hidden text-sm font-black sm:block ${isActive ? 'text-[#0EA5E9]' : 'text-slate-500'}`}>
+                    {step.title}
+                  </div>
+                  {index < steps.length - 1 && (
+                    <div className={`h-0.5 w-16 ${isCompleted ? 'bg-[#0EA5E9]' : 'bg-slate-300'}`} />
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
 
         <div className="grid gap-8 lg:grid-cols-12">
           <div className="space-y-8 lg:col-span-7">
-            <SectionCard title="Traveler details" icon={<User size={20} />}>
-              <div className="grid gap-4 md:grid-cols-2">
-                <Input name="travelerName" value={form.travelerName} onChange={handleChange} placeholder="Traveler name" />
-                <Input name="travelerPhone" value={form.travelerPhone} onChange={handleChange} placeholder="Mobile number" />
-                <div className="md:col-span-2">
-                  <Input name="travelerEmail" value={form.travelerEmail} onChange={handleChange} placeholder="Email address" type="email" />
-                </div>
-              </div>
-            </SectionCard>
+            {currentStep === 1 && (
+              <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }}>
+                <SectionCard title="Traveler Information" icon={<User size={20} />}>
+                  <div className="grid gap-6 md:grid-cols-2">
+                    <FloatingInput
+                      name="travelerName"
+                      value={form.travelerName}
+                      onChange={handleChange}
+                      placeholder="Full Name"
+                      required
+                    />
+                    <FloatingInput
+                      name="travelerPhone"
+                      value={form.travelerPhone}
+                      onChange={handleChange}
+                      placeholder="Mobile Number"
+                      type="tel"
+                      required
+                    />
+                    <div className="md:col-span-2">
+                      <FloatingInput
+                        name="travelerEmail"
+                        value={form.travelerEmail}
+                        onChange={handleChange}
+                        placeholder="Email Address"
+                        type="email"
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div className="mt-8 flex justify-end">
+                    <button
+                      onClick={() => setCurrentStep(2)}
+                      disabled={!form.travelerName || !form.travelerEmail || !form.travelerPhone}
+                      className="btn-premium disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                    >
+                      Continue to Billing
+                    </button>
+                  </div>
+                </SectionCard>
+              </motion.div>
+            )}
 
-            <SectionCard title="Billing details" icon={<CreditCard size={20} />}>
-              <div className="grid gap-4 md:grid-cols-2">
-                <Input name="billingName" value={form.billingName} onChange={handleChange} placeholder="Billing name" />
-                <Input name="billingPhone" value={form.billingPhone} onChange={handleChange} placeholder="Billing mobile" />
-                <div className="md:col-span-2">
-                  <Input name="billingEmail" value={form.billingEmail} onChange={handleChange} placeholder="Billing email" type="email" />
-                </div>
-                <div className="md:col-span-2">
-                  <Input name="billingAddress" value={form.billingAddress} onChange={handleChange} placeholder="Billing address" />
-                </div>
-              </div>
-            </SectionCard>
+            {currentStep === 2 && (
+              <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }}>
+                <SectionCard title="Billing & Payment Details" icon={<CreditCard size={20} />}>
+                  <div className="grid gap-6 md:grid-cols-2">
+                    <FloatingInput
+                      name="billingName"
+                      value={form.billingName}
+                      onChange={handleChange}
+                      placeholder="Billing Name"
+                      required
+                    />
+                    <FloatingInput
+                      name="billingPhone"
+                      value={form.billingPhone}
+                      onChange={handleChange}
+                      placeholder="Billing Mobile"
+                      type="tel"
+                      required
+                    />
+                    <div className="md:col-span-2">
+                      <FloatingInput
+                        name="billingEmail"
+                        value={form.billingEmail}
+                        onChange={handleChange}
+                        placeholder="Billing Email"
+                        type="email"
+                        required
+                      />
+                    </div>
+                    <div className="md:col-span-2">
+                      <FloatingInput
+                        name="billingAddress"
+                        value={form.billingAddress}
+                        onChange={handleChange}
+                        placeholder="Billing Address"
+                        required
+                      />
+                    </div>
+                  </div>
 
-            <SectionCard title="Payment method" icon={<ShieldCheck size={20} />}>
-              <div className="grid gap-3 md:grid-cols-3">
-                {Object.entries(paymentLabels).map(([key, label]) => (
-                  <button
-                    key={key}
-                    onClick={() => setPaymentMethod(key)}
-                    className={`rounded-2xl border px-4 py-5 text-left transition ${
-                      paymentMethod === key ? "border-blue-600 bg-blue-50" : "border-slate-200 bg-white hover:border-slate-300"
-                    }`}
-                  >
-                    <p className="text-sm font-black text-slate-900">{label}</p>
-                    <p className="mt-1 text-[11px] font-bold uppercase tracking-widest text-slate-400">Secure billing</p>
-                  </button>
-                ))}
-              </div>
-            </SectionCard>
+                  <div className="mt-8">
+                    <h3 className="mb-4 text-lg font-black text-slate-800">Payment Method</h3>
+                    <div className="grid gap-4 md:grid-cols-3">
+                      {Object.entries(paymentLabels).map(([key, label]) => (
+                        <motion.button
+                          key={key}
+                          whileHover={{ scale: 1.02 }}
+                          whileTap={{ scale: 0.98 }}
+                          onClick={() => setPaymentMethod(key)}
+                          className={`rounded-2xl border-2 p-6 text-left transition-all ${
+                            paymentMethod === key
+                              ? "border-[#0EA5E9] bg-gradient-to-r from-[#0EA5E9]/10 to-[#6366F1]/10 shadow-lg"
+                              : "border-slate-200 bg-white hover:border-slate-300 hover:shadow-md"
+                          }`}
+                        >
+                          <p className="text-lg font-black text-slate-900">{label}</p>
+                          <p className="mt-1 text-sm font-bold text-slate-500">Secure & Instant</p>
+                        </motion.button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="mt-8 flex items-center justify-between">
+                    <button
+                      onClick={() => setCurrentStep(1)}
+                      className="rounded-2xl border border-slate-200 px-8 py-4 font-black text-slate-600 transition hover:border-slate-300"
+                    >
+                      Back
+                    </button>
+                    <button
+                      onClick={() => setCurrentStep(3)}
+                      disabled={!form.billingName || !form.billingEmail || !form.billingPhone}
+                      className="btn-premium disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                    >
+                      Review & Pay
+                    </button>
+                  </div>
+                </SectionCard>
+              </motion.div>
+            )}
+
+            {currentStep === 3 && (
+              <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }}>
+                <SectionCard title="Review & Confirm" icon={<CheckCircle2 size={20} />}>
+                  <div className="space-y-6">
+                    <div className="rounded-2xl bg-slate-50 p-6">
+                      <h4 className="mb-4 text-lg font-black text-slate-800">Booking Summary</h4>
+                      <div className="space-y-3 text-sm">
+                        <div className="flex justify-between">
+                          <span className="text-slate-600">Service:</span>
+                          <span className="font-black text-slate-900">{draft.title}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-600">Location:</span>
+                          <span className="font-black text-slate-900">{draft.location}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-600">Travel Date:</span>
+                          <span className="font-black text-slate-900">{draft.travelDateLabel}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-600">Travelers:</span>
+                          <span className="font-black text-slate-900">{draft.travelers || draft.guests || draft.passengers || 1}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl bg-gradient-to-r from-[#F59E0B]/10 to-[#F59E0B]/5 p-6">
+                      <h4 className="mb-4 text-lg font-black text-slate-800">Have a Coupon?</h4>
+                      <div className="flex gap-3">
+                        <input
+                          value={couponCode}
+                          onChange={(e) => setCouponCode(e.target.value)}
+                          placeholder="Enter coupon code"
+                          className="flex-1 rounded-xl border border-slate-200 px-4 py-3 font-bold text-slate-900 outline-none transition focus:border-[#F59E0B] focus:ring-2 focus:ring-[#F59E0B]/20"
+                        />
+                        <button
+                          onClick={applyCoupon}
+                          className="rounded-xl bg-gradient-to-r from-[#F59E0B] to-[#F59E0B]/80 px-6 py-3 font-black text-white transition hover:scale-105"
+                        >
+                          Apply
+                        </button>
+                      </div>
+                      <p className="mt-2 text-xs text-slate-500">Try "NILGIRIS20" for 20% off</p>
+                    </div>
+                  </div>
+
+                  <div className="mt-8 flex items-center justify-between">
+                    <button
+                      onClick={() => setCurrentStep(2)}
+                      className="rounded-2xl border border-slate-200 px-8 py-4 font-black text-slate-600 transition hover:border-slate-300"
+                    >
+                      Back
+                    </button>
+                    <button
+                      onClick={handleConfirm}
+                      disabled={isSubmitting}
+                      className="rounded-2xl bg-gradient-to-r from-[#F59E0B] to-[#F59E0B]/80 px-8 py-4 font-black text-white shadow-lg transition-all hover:scale-105 hover:shadow-xl disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {isSubmitting ? (
+                        <div className="flex items-center gap-2">
+                          <Loader2 size={18} className="animate-spin" />
+                          Processing...
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <CreditCard size={18} />
+                          Pay {formatCurrency(finalAmount)}
+                        </div>
+                      )}
+                    </button>
+                  </div>
+                </SectionCard>
+              </motion.div>
+            )}
           </div>
 
           <div className="lg:col-span-5">
-            <div className="sticky top-28 overflow-hidden rounded-[2.5rem] bg-slate-900 text-white shadow-2xl shadow-blue-900/20">
-              <div className="p-8">
-                <p className="text-[10px] font-black uppercase tracking-[0.3em] text-blue-300">{draft.type || "Booking"} Summary</p>
-                <h2 className="mt-3 text-3xl font-black">{draft.title || draft.hotelTitle}</h2>
-                <p className="mt-2 text-sm font-bold text-white/70">{draft.location || "Nilgiris"}</p>
+            <div className="sticky top-28 overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-white shadow-2xl">
+              <div className="relative p-8">
+                <div className="absolute -right-8 -top-8 h-32 w-32 rounded-full bg-gradient-to-r from-[#0EA5E9] to-[#6366F1] opacity-20 blur-2xl" />
+                <div className="absolute -left-8 -bottom-8 h-24 w-24 rounded-full bg-gradient-to-r from-[#F59E0B] to-[#F59E0B] opacity-20 blur-2xl" />
+                <p className="relative text-xs font-black uppercase tracking-widest text-[#0EA5E9]">{draft.type || "Booking"} Summary</p>
+                <h2 className="relative mt-3 text-3xl font-black">{draft.title || draft.hotelTitle}</h2>
+                <p className="relative mt-2 text-sm font-bold text-white/70">{draft.location || "Nilgiris"}</p>
 
-                <div className="mt-8 space-y-4 rounded-[2rem] bg-white/5 p-6">
+                <div className="relative mt-8 space-y-4 rounded-2xl bg-white/5 p-6 backdrop-blur-sm">
                   <SummaryRow label="Travel date" value={draft.travelDateLabel || draft.date || `${draft.checkIn || ""} ${draft.checkOut ? `- ${draft.checkOut}` : ""}`.trim()} />
                   <SummaryRow label="Travelers" value={String(draft.travelers || draft.guests || draft.passengers || 1)} />
-                  <SummaryRow label="Billing channel" value={paymentLabels[paymentMethod]} />
-                  <SummaryRow label="Total amount" value={formatCurrency(amount)} accent />
+                  <SummaryRow label="Payment method" value={paymentLabels[paymentMethod]} />
                 </div>
 
-                <div className="mt-8 rounded-[2rem] bg-amber-50 p-5 text-slate-900">
-                  <div className="flex items-center gap-2">
-                    <BellRing size={18} className="text-amber-600" />
-                    <p className="text-sm font-black">Post-payment actions</p>
+                <div className="relative mt-8 rounded-2xl bg-gradient-to-r from-white/10 to-white/5 p-6 backdrop-blur-sm">
+                  <h3 className="mb-4 text-lg font-black text-white">Price Breakdown</h3>
+                  <div className="space-y-3">
+                    <div className="flex justify-between text-sm">
+                      <span className="text-white/70">Base amount</span>
+                      <span className="font-black text-white">{formatCurrency(amount)}</span>
+                    </div>
+                    {discount > 0 && (
+                      <div className="flex justify-between text-sm">
+                        <span className="text-[#F59E0B]">Discount ({(discount * 100).toFixed(0)}%)</span>
+                        <span className="font-black text-[#F59E0B]">-{formatCurrency(amount * discount)}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between text-sm">
+                      <span className="text-white/70">Taxes & fees</span>
+                      <span className="font-black text-white">{formatCurrency(finalAmount * 0.18)}</span>
+                    </div>
+                    <div className="border-t border-white/10 pt-3">
+                      <div className="flex justify-between text-lg font-black">
+                        <span className="text-white">Total payable</span>
+                        <span className="text-[#0EA5E9]">{formatCurrency(finalAmount * 1.18)}</span>
+                      </div>
+                    </div>
                   </div>
-                  <ul className="mt-3 space-y-2 text-sm text-slate-600">
-                    <li>Bill download becomes available immediately.</li>
-                    <li>SMS confirmation is sent to the billing mobile number.</li>
-                    <li>Email confirmation is sent to the billing email address.</li>
+                </div>
+
+                <div className="relative mt-8 rounded-2xl bg-gradient-to-r from-[#F59E0B]/10 to-[#F59E0B]/5 p-5 backdrop-blur-sm">
+                  <div className="flex items-center gap-2">
+                    <BellRing size={18} className="text-[#F59E0B]" />
+                    <p className="text-sm font-black text-white">Post-booking benefits</p>
+                  </div>
+                  <ul className="mt-3 space-y-2 text-sm text-white/80">
+                    <li className="flex items-center gap-2">
+                      <CheckCircle2 size={14} className="text-[#F59E0B]" />
+                      <span>Instant invoice download</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <CheckCircle2 size={14} className="text-[#F59E0B]" />
+                      <span>SMS confirmation to mobile</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <CheckCircle2 size={14} className="text-[#F59E0B]" />
+                      <span>Email confirmation with details</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <CheckCircle2 size={14} className="text-[#F59E0B]" />
+                      <span>24/7 customer support</span>
+                    </li>
                   </ul>
                 </div>
               </div>
 
-              <div className="border-t border-white/10 px-8 py-6">
-                <button onClick={handleConfirm} disabled={isSubmitting} className="flex w-full items-center justify-center gap-3 rounded-2xl bg-blue-600 py-4 text-lg font-black transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-70">
-                  {isSubmitting ? <Loader2 size={18} className="animate-spin" /> : <CreditCard size={18} />}
-                  {isSubmitting ? "Processing payment..." : "Pay & Confirm"}
-                </button>
-              </div>
+              {currentStep === 3 && (
+                <div className="border-t border-white/10 px-8 py-6">
+                  <button
+                    onClick={handleConfirm}
+                    disabled={isSubmitting}
+                    className="btn-premium-gold w-full flex items-center justify-center gap-3 text-lg disabled:opacity-70 disabled:cursor-not-allowed disabled:hover:scale-100"
+                  >
+                    {isSubmitting ? (
+                      <>
+                        <Loader2 size={18} className="animate-spin" />
+                        Processing payment...
+                      </>
+                    ) : (
+                      <>
+                        <CreditCard size={18} />
+                        Pay {formatCurrency(finalAmount * 1.18)} & Confirm
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -271,13 +528,43 @@ export default function Booking() {
 
 function SectionCard({ title, icon, children }) {
   return (
-    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="rounded-[2.5rem] border border-slate-100 bg-white p-8 shadow-sm">
-      <div className="mb-6 flex items-center gap-3">
-        <div className="rounded-2xl bg-blue-50 p-3 text-blue-600">{icon}</div>
-        <h2 className="text-2xl font-black text-slate-900">{title}</h2>
+    <motion.div
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="overflow-hidden rounded-3xl border border-slate-200/50 bg-white shadow-lg ring-1 ring-slate-200/50"
+    >
+      <div className="p-8">
+        <div className="mb-6 flex items-center gap-3">
+          <div className="rounded-2xl bg-gradient-to-r from-[#0EA5E9]/10 to-[#6366F1]/10 p-3">
+            <div className="text-[#0EA5E9]">{icon}</div>
+          </div>
+          <h2 className="text-2xl font-black text-slate-900">{title}</h2>
+        </div>
+        {children}
       </div>
-      {children}
     </motion.div>
+  );
+}
+
+function FloatingInput({ name, value, onChange, placeholder, type = "text", required = false }) {
+  const [isFocused, setIsFocused] = useState(false);
+
+  return (
+    <div className="input-premium-floating">
+      <input
+        name={name}
+        type={type}
+        value={value}
+        onChange={onChange}
+        onFocus={() => setIsFocused(true)}
+        onBlur={() => setIsFocused(value.length > 0)}
+        required={required}
+        className="input-premium-floating"
+      />
+      <label className="input-premium-floating label">
+        {placeholder} {required && <span className="text-red-500">*</span>}
+      </label>
+    </div>
   );
 }
 

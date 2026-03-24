@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { motion, useScroll, useTransform } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import {
@@ -11,6 +11,9 @@ import {
   ShieldCheck,
   Users,
   Zap,
+  Gem,
+  Compass,
+  Mountain,
 } from "lucide-react";
 import PlaceCard from "../components/cards/PlaceCard";
 import { getFeaturedProperties } from "../services/propertyService";
@@ -19,6 +22,14 @@ const offers = [
   { id: 1, title: "NILGIRIS40", desc: "Flat 40% OFF on Ooty stays", color: "from-rose-500 to-pink-600", image: "https://images.unsplash.com/photo-1501117716987-c8e1ecb210f8" },
   { id: 2, title: "SUMMER24", desc: "Packages curated for peak season escapes", color: "from-blue-600 to-indigo-700", image: "https://images.unsplash.com/photo-1501785888041-af3ef285b470" },
   { id: 3, title: "TREK50", desc: "Adventure add-ons and scenic experiences", color: "from-emerald-500 to-teal-600", image: "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee" },
+];
+
+const trendingDestinations = [
+  { id: 1, name: "Ooty Lake", location: "Ooty", rating: 4.8, price: 2500, description: "Serene lake surrounded by mountains, perfect for boating and picnics", image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4" },
+  { id: 2, name: "Coonoor Tea Gardens", location: "Coonoor", rating: 4.7, price: 3200, description: "Rolling tea plantations offering breathtaking views and fresh air", image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4" },
+  { id: 3, name: "Doddabetta Peak", location: "Ooty", rating: 4.9, price: 1800, description: "Highest peak in the Nilgiris with panoramic mountain views", image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4" },
+  { id: 4, name: "Wellington Cantonment", location: "Wellington", rating: 4.6, price: 2800, description: "Historic British-era cantonment with colonial architecture", image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4" },
+  { id: 5, name: "Glenmorgan Estate", location: "Coonoor", rating: 4.8, price: 3500, description: "Luxury estate with organic tea gardens and heritage bungalows", image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4" },
 ];
 
 const CollectionCard = ({ img, title, span }) => (
@@ -60,11 +71,36 @@ export default function Home() {
   const [featuredStays, setFeaturedStays] = useState([]);
   const [featuredLoading, setFeaturedLoading] = useState(true);
   const [featuredError, setFeaturedError] = useState("");
+  const [searchTab, setSearchTab] = useState("hotels");
   const [searchQuery, setSearchQuery] = useState({
     location: "",
     date: "",
     guests: "1",
+    cabFrom: "",
+    cabTo: "",
+    cabDate: "",
+    cabPassengers: "1",
+    busFrom: "",
+    busTo: "",
+    busDate: "",
+    busSeats: "1",
   });
+
+  const recommendedStays = useMemo(() => {
+    if (!featuredStays.length) return [];
+
+    const locationFilter = (searchQuery.location || "").trim().toLowerCase();
+
+    return featuredStays
+      .map((item) => ({ ...item, score: (item.rating || 0) * 2 + (item.reviews || 0) / 20 }))
+      .filter((item) => locationFilter === "" || item.location.toLowerCase().includes(locationFilter))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 4);
+  }, [featuredStays, searchQuery.location]);
+
+  const handleDemoGuest = (role) => {
+    navigate(`/login?demo=${role}`);
+  };
 
   useEffect(() => {
     let isMounted = true;
@@ -94,7 +130,27 @@ export default function Home() {
   }, []);
 
   const handleSearch = () => {
-    navigate("/hotels", { state: searchQuery });
+    if (searchTab === "hotels") {
+      navigate("/hotels", { state: { location: searchQuery.location, date: searchQuery.date, guests: searchQuery.guests } });
+    } else if (searchTab === "cab") {
+      navigate("/cab", {
+        state: {
+          from: searchQuery.cabFrom,
+          to: searchQuery.cabTo,
+          date: searchQuery.cabDate,
+          passengers: searchQuery.cabPassengers,
+        },
+      });
+    } else if (searchTab === "bus") {
+      navigate("/bus", {
+        state: {
+          from: searchQuery.busFrom,
+          to: searchQuery.busTo,
+          date: searchQuery.busDate,
+          seats: searchQuery.busSeats,
+        },
+      });
+    }
   };
 
   return (
@@ -118,68 +174,99 @@ export default function Home() {
             </p>
           </motion.div>
 
-          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 0.3 }} className="mx-auto max-w-5xl px-4">
-            <div className="glass-card flex flex-col items-center gap-2 rounded-3xl border border-white/20 p-2 md:flex-row md:p-4">
-              <div className="group flex w-full flex-1 items-center gap-4 rounded-2xl p-3 transition-colors hover:bg-slate-50">
-                <div className="rounded-xl bg-blue-50 p-3 transition-colors group-hover:bg-blue-100">
-                  <MapPin className="text-blue-600" size={20} />
+          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 0.3 }} className="mx-auto max-w-6xl px-4">
+            {/* START OF PREMIUM REPLACEMENT SECTION */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+              {[
+                { icon: <Gem className="text-amber-400" />, title: "Estate Stays", desc: "Private heritage bungalows", link: "/hotels" },
+                { icon: <Compass className="text-blue-400" />, title: "Curated Tours", desc: "AI-powered mountain paths", link: "/hotels" },
+                { icon: <Mountain className="text-emerald-400" />, title: "Elite Transit", desc: "Luxury SUV hill climbs", link: "/cab" }
+              ].map((item, i) => (
+                <div 
+                  key={i} 
+                  onClick={() => navigate(item.link)}
+                  className="group cursor-pointer rounded-3xl border border-white/20 bg-white/10 p-6 backdrop-blur-xl transition-all hover:bg-white/20 hover:shadow-2xl hover:-translate-y-1 text-left"
+                >
+                  <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 group-hover:scale-110 transition-transform">
+                    {item.icon}
+                  </div>
+                  <h3 className="text-xl font-black text-white">{item.title}</h3>
+                  <p className="text-sm font-medium text-white/60">{item.desc}</p>
+                  <div className="mt-4 flex items-center gap-2 text-xs font-bold uppercase tracking-tighter text-white/80 transition-all group-hover:gap-4">
+                    Explore Luxury <ChevronRight size={14} />
+                  </div>
                 </div>
-                <div className="flex-1 text-left">
-                  <p className="mb-1 text-[10px] font-black uppercase leading-none tracking-widest text-gray-400">Location</p>
-                  <input
-                    type="text"
-                    placeholder="Where are you going?"
-                    className="w-full bg-transparent font-extrabold text-gray-800 outline-none placeholder:text-gray-400"
-                    value={searchQuery.location}
-                    onChange={(event) => setSearchQuery((current) => ({ ...current, location: event.target.value }))}
-                  />
-                </div>
-              </div>
-
-              <div className="hidden h-10 w-px bg-gray-100 md:block" />
-
-              <div className="group flex w-full flex-1 items-center gap-4 rounded-2xl p-3 transition-colors hover:bg-slate-50">
-                <div className="rounded-xl bg-blue-50 p-3 transition-colors group-hover:bg-blue-100">
-                  <Calendar className="text-blue-600" size={20} />
-                </div>
-                <div className="flex-1 text-left">
-                  <p className="mb-1 text-[10px] font-black uppercase leading-none tracking-widest text-gray-400">Check-in</p>
-                  <input
-                    type="date"
-                    className="w-full cursor-pointer bg-transparent font-extrabold text-gray-800 outline-none"
-                    value={searchQuery.date}
-                    onChange={(event) => setSearchQuery((current) => ({ ...current, date: event.target.value }))}
-                  />
-                </div>
-              </div>
-
-              <div className="hidden h-10 w-px bg-gray-100 md:block" />
-
-              <div className="group flex w-full flex-1 items-center gap-4 rounded-2xl p-3 transition-colors hover:bg-slate-50">
-                <div className="rounded-xl bg-blue-50 p-3 transition-colors group-hover:bg-blue-100">
-                  <Users className="text-blue-600" size={20} />
-                </div>
-                <div className="flex-1 text-left">
-                  <p className="mb-1 text-[10px] font-black uppercase leading-none tracking-widest text-gray-400">Guests</p>
-                  <select
-                    className="w-full cursor-pointer appearance-none bg-transparent font-extrabold text-gray-800 outline-none"
-                    value={searchQuery.guests}
-                    onChange={(event) => setSearchQuery((current) => ({ ...current, guests: event.target.value }))}
-                  >
-                    <option value="1">1 Guest</option>
-                    <option value="2">2 Guests</option>
-                    <option value="3">3 Guests</option>
-                    <option value="4">4 Guests</option>
-                  </select>
-                </div>
-              </div>
-
-              <button onClick={handleSearch} className="flex w-full items-center justify-center gap-2 rounded-2xl bg-blue-600 px-10 py-4 font-black text-white shadow-lg shadow-blue-200 transition-all hover:bg-blue-700 active:scale-95 md:w-auto">
-                <Search size={20} />
-                Search
-              </button>
+              ))}
             </div>
+            {/* END OF PREMIUM REPLACEMENT SECTION */}
           </motion.div>
+        </div>
+      </section>
+
+      <section className="mx-auto max-w-7xl px-6 py-16">
+        <div className="grid grid-cols-2 gap-8 md:grid-cols-4">
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="text-center">
+            <div className="text-4xl font-black text-[#0EA5E9] mb-2">5,000+</div>
+            <p className="text-sm font-bold text-slate-600 uppercase tracking-widest">Happy Travelers</p>
+          </motion.div>
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="text-center">
+            <div className="text-4xl font-black text-[#6366F1] mb-2">200+</div>
+            <p className="text-sm font-bold text-slate-600 uppercase tracking-widest">Properties</p>
+          </motion.div>
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="text-center">
+            <div className="text-4xl font-black text-[#F59E0B] mb-2">50+</div>
+            <p className="text-sm font-bold text-slate-600 uppercase tracking-widest">Destinations</p>
+          </motion.div>
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 }} className="text-center">
+            <div className="text-4xl font-black text-[#0EA5E9] mb-2">4.8</div>
+            <p className="text-sm font-bold text-slate-600 uppercase tracking-widest">Avg Rating</p>
+          </motion.div>
+        </div>
+      </section>
+
+      <section className="bg-gradient-to-r from-slate-50 to-blue-50/30 py-16">
+        <div className="mx-auto max-w-7xl px-6">
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mb-12 text-center">
+            <h2 className="mb-4 text-3xl font-black text-slate-800 md:text-4xl">Trending Destinations</h2>
+            <p className="text-lg text-slate-600">Discover the most popular spots in the Nilgiris</p>
+          </motion.div>
+
+          <div className="relative overflow-hidden">
+            <motion.div
+              animate={{ x: [0, -100 * trendingDestinations.length] }}
+              transition={{ duration: 20, repeat: Infinity, ease: "linear" }}
+              className="flex gap-6"
+            >
+              {[...trendingDestinations, ...trendingDestinations].map((place, index) => (
+                <motion.div
+                  key={`${place.id}-${index}`}
+                  whileHover={{ scale: 1.05, y: -5 }}
+                  className="w-80 flex-shrink-0 cursor-pointer overflow-hidden rounded-2xl bg-white shadow-lg ring-1 ring-slate-200/50"
+                >
+                  <div className="relative h-48">
+                    <img src={place.image} alt={place.name} className="h-full w-full object-cover" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
+                    <div className="absolute bottom-4 left-4 right-4">
+                      <h3 className="text-xl font-black text-white">{place.name}</h3>
+                      <p className="text-sm text-white/90">{place.location}</p>
+                    </div>
+                    <div className="absolute top-4 right-4 rounded-full bg-white/20 px-3 py-1 text-xs font-bold text-white backdrop-blur-sm">
+                      ⭐ {place.rating}
+                    </div>
+                  </div>
+                  <div className="p-4">
+                    <p className="mb-3 text-sm text-slate-600 line-clamp-2">{place.description}</p>
+                    <div className="flex items-center justify-between">
+                      <div className="text-lg font-black text-slate-800">₹{place.price}/night</div>
+                      <button className="rounded-full bg-gradient-to-r from-[#0EA5E9] to-[#6366F1] px-4 py-2 text-sm font-bold text-white shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-105">
+                        View Details
+                      </button>
+                    </div>
+                  </div>
+                </motion.div>
+              ))}
+            </motion.div>
+          </div>
         </div>
       </section>
 
@@ -247,6 +334,64 @@ export default function Home() {
             <p className="text-slate-500">Featured properties will appear here when inventory is published.</p>
           </div>
         )}
+      </section>
+
+      <section className="bg-gradient-to-br from-blue-50/50 via-indigo-50/30 to-purple-50/50 py-20">
+        <div className="mx-auto max-w-7xl px-6">
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mb-12 text-center">
+            <div className="mb-4 flex items-center justify-center gap-2">
+              <div className="rounded-full bg-gradient-to-r from-[#6366F1] to-[#0EA5E9] p-2">
+                <Zap size={20} className="text-white" />
+              </div>
+              <span className="text-sm font-black uppercase tracking-widest text-slate-600">AI-Powered</span>
+            </div>
+            <h2 className="mb-4 text-3xl font-black text-slate-800 md:text-4xl">Smart Travel Picks</h2>
+            <p className="text-lg text-slate-600">Personalized recommendations based on your preferences, ratings, and trending destinations</p>
+          </motion.div>
+
+          {recommendedStays.length > 0 ? (
+            <div className="grid gap-8 md:grid-cols-4">
+              {recommendedStays.map((item, index) => (
+                <motion.div
+                  key={item.id}
+                  initial={{ opacity: 0, y: 24 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: index * 0.08 }}
+                  whileHover={{ y: -12, scale: 1.02 }}
+                  className="group relative overflow-hidden rounded-3xl bg-white p-6 shadow-lg ring-1 ring-slate-200/50 transition-all duration-300 hover:shadow-2xl hover:ring-slate-300/50"
+                >
+                  <div className="absolute -top-1 -right-1 z-10 rounded-full bg-gradient-to-r from-[#F59E0B] to-[#F59E0B]/80 px-3 py-1 text-xs font-black text-white shadow-lg">
+                    ⭐ TOP PICK
+                  </div>
+                  <PlaceCard item={item} />
+                  <div className="mt-4 flex items-center justify-between text-sm">
+                    <div className="flex items-center gap-1 text-slate-500">
+                      <Users size={14} />
+                      <span>Based on 500+ reviews</span>
+                    </div>
+                    <div className="flex items-center gap-1 text-green-600 font-bold">
+                      <ShieldCheck size={14} />
+                      <span>Verified</span>
+                    </div>
+                  </div>
+                </motion.div>
+              ))}
+            </div>
+          ) : (
+            <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="rounded-3xl border border-slate-200/50 bg-white/80 p-16 text-center backdrop-blur-sm">
+              <div className="mb-6">
+                <div className="mx-auto mb-4 h-16 w-16 rounded-full bg-gradient-to-r from-[#6366F1] to-[#0EA5E9] p-4">
+                  <Search className="h-full w-full text-white" />
+                </div>
+                <h3 className="text-2xl font-black text-slate-800">No recommendations yet</h3>
+                <p className="mt-2 text-slate-600">Start exploring destinations to unlock personalized AI recommendations tailored just for you.</p>
+              </div>
+              <button className="rounded-full bg-gradient-to-r from-[#0EA5E9] to-[#6366F1] px-8 py-3 font-bold text-white shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-105">
+                Start Exploring
+              </button>
+            </motion.div>
+          )}
+        </div>
       </section>
 
       <section className="bg-white py-24">

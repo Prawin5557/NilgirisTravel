@@ -49,17 +49,7 @@ export default function Adventures() {
 
   return (
     <div className="min-h-screen bg-[#fcfcfd] pb-20">
-      <section className="relative flex h-[50vh] items-center justify-center overflow-hidden bg-slate-900">
-        <img src="https://images.unsplash.com/photo-1472396961693-142e6e269027?q=80&w=2000" className="absolute inset-0 h-full w-full object-cover opacity-60" alt="Adventures" />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/40 to-[#fcfcfd]" />
-        <div className="relative z-10 max-w-4xl px-6 text-center">
-          <span className="rounded-full bg-blue-600 px-4 py-2 text-[10px] font-black uppercase tracking-[0.2em] text-white">Unleash the Explorer</span>
-          <h1 className="mt-6 text-5xl font-black tracking-tight text-white md:text-7xl">Nilgiris Adventures</h1>
-          <p className="mt-4 text-lg text-white/80">Every activity now books through the same payment, billing, and downloadable invoice flow.</p>
-        </div>
-      </section>
-
-      <div className="mx-auto -mt-12 max-w-7xl px-6">
+      <div className="mx-auto max-w-7xl px-6 py-8">
         <div className="rounded-[2.5rem] border border-white bg-white p-6 shadow-2xl shadow-slate-200">
           <div className="flex flex-wrap gap-3">
             {categories.map((cat) => (

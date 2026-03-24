@@ -34,12 +34,12 @@ const serviceLinks = [
 const DropdownItem = ({ icon, label, onClick, danger, highlight }) => (
   <button
     onClick={onClick}
-    className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold transition-all ${
+    className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-300 ${
       danger
-        ? "text-rose-500 hover:bg-rose-50"
+        ? "text-rose-500 hover:bg-rose-50 hover-lift"
         : highlight
-          ? "bg-blue-50 text-blue-700 hover:bg-blue-100"
-          : "text-gray-600 hover:bg-gray-50 hover:text-blue-600"
+          ? "bg-blue-50 text-blue-700 hover:bg-blue-100 hover-lift"
+          : "text-slate-600 hover:bg-slate-50 hover:text-blue-600 hover-lift"
     }`}
   >
     {icon}
@@ -125,7 +125,7 @@ export default function Navbar() {
                 <Link
                   key={item.name}
                   to={item.path}
-                  className={`relative flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all ${
+                  className={`relative flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-300 hover-lift ${
                     active ? "text-blue-700" : "text-slate-500 hover:text-slate-900"
                   }`}
                 >
@@ -218,7 +218,7 @@ export default function Navbar() {
               {serviceLinks.map((item) => {
                 const Icon = item.icon;
                 return (
-                  <Link key={item.name} to={item.path} className="flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-bold text-slate-700 hover:bg-slate-50">
+                  <Link key={item.name} to={item.path} className="flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-semibold text-slate-700 hover:bg-slate-50 hover-lift transition-all duration-300">
                     <Icon size={18} className="text-slate-400" />
                     {item.name}
                   </Link>
