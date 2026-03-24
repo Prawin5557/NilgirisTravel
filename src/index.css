@@ -1,0 +1,133 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --brand-blue: 37, 99, 235; /* #2563eb */
+    --brand-slate: 15, 23, 42; /* #0f172a */
+  }
+
+  html {
+    /* Smooth programmatic scrolling for the ScrollToTop utility */
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    @apply bg-[#F8FAFC] text-slate-900 overflow-x-hidden;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  /* Custom Selection Color (Luxury Detail) */
+  ::selection {
+    @apply bg-blue-600/10 text-blue-700;
+  }
+
+  /* --- ULTRA PREMIUM SCROLLBAR --- */
+  ::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    @apply bg-slate-50;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    @apply bg-slate-300 rounded-full border-2 border-solid border-slate-50;
+    transition: all 0.3s ease;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    @apply bg-blue-600/50;
+  }
+}
+
+@layer components {
+  /* --- GLASSMORPHISM UTILITY --- */
+  .glass-card {
+    @apply bg-white/80 backdrop-blur-xl border border-white/20 shadow-xl;
+  }
+
+  /* --- TEXT GRADIENT --- */
+  .text-gradient {
+    @apply bg-clip-text text-transparent bg-gradient-to-r from-blue-600 via-indigo-500 to-purple-600;
+  }
+
+  /* --- LUXURY BUTTON SHIMMER --- */
+  .btn-shimmer {
+    @apply relative overflow-hidden after:absolute after:inset-0 after:-translate-x-full after:bg-gradient-to-r after:from-transparent after:via-white/20 after:to-transparent after:transition-transform after:duration-[1.5s] hover:after:translate-x-full;
+  }
+}
+
+/* --- ADVANCED KEYFRAME ANIMATIONS --- */
+
+@keyframes ken-burns {
+  0% { transform: scale(1) translate(0, 0); }
+  50% { transform: scale(1.1) translate(-1%, -1%); }
+  100% { transform: scale(1) translate(0, 0); }
+}
+
+@keyframes float {
+  0% { transform: translateY(0px); }
+  50% { transform: translateY(-10px); }
+  100% { transform: translateY(0px); }
+}
+
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+/* --- UTILITY CLASSES FOR THE ABOVE --- */
+
+.animate-ken-burns {
+  animation: ken-burns 20s ease-in-out infinite;
+}
+
+.animate-float {
+  animation: float 5s ease-in-out infinite;
+}
+
+.bg-shimmer {
+  background: linear-gradient(90deg, #f0f0f0 25%, #f8f8f8 50%, #f0f0f0 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite linear;
+}
+
+/* --- MMT SPECIFIC UI TWEAKS --- */
+
+/* Hide number input arrows (Booking forms look cleaner) */
+input::-webkit-outer-spin-button,
+input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+/* Custom shadow for "Floating" cards used in Hotels/Cabs */
+.shadow-premium {
+  box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.04), 0 20px 25px -5px rgba(0, 0, 0, 0.02);
+}
+
+/* Smooth Image Loading Overlay */
+.img-loading {
+  @apply bg-slate-100 animate-pulse;
+}
+
+@keyframes shimmer {
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+/* --- Add this at the end of index.css --- */
+
+@keyframes shimmer-slide {
+  0% { transform: translateX(-100%) skewX(-25deg); }
+  100% { transform: translateX(300%) skewX(-25deg); }
+}
+
+.animate-shimmer {
+  animation: shimmer-slide 2.5s infinite linear;
+}
