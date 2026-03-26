@@ -1,40 +1,96 @@
-export function formatCurrency(amount) {
-  return `\u20B9${Number(amount || 0).toLocaleString("en-IN")}`;
-}
+/**
+ * Nilgiris Travel - Financial & Document Utilities
+ * Handles professional currency formatting and invoice generation.
+ */
 
-export function downloadBookingInvoice(booking) {
-  const lines = [
-    "Nilgiris Travel Invoice",
-    `Invoice No: ${booking?.invoice?.invoiceNumber || booking?.bookingCode || "N/A"}`,
-    `Booking Code: ${booking?.bookingCode || "N/A"}`,
-    `Issued At: ${new Date(booking?.invoice?.issuedAt || booking?.createdAt || Date.now()).toLocaleString("en-IN")}`,
+/**
+ * Formats numbers into Indian Rupee (INR) currency strings.
+ * Example: 15000 -> ₹15,000
+ */
+export const formatCurrency = (amount) => {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 0,
+  }).format(amount || 0);
+};
+
+/**
+ * Formats ISO dates into readable Indian standard time.
+ */
+export const formatDate = (dateString) => {
+  if (!dateString) return "N/A";
+  return new Date(dateString).toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+};
+
+/**
+ * Generates and downloads a structured professional text invoice.
+ * Wired to: Booking Success Page & My Bookings Dashboard.
+ */
+export const downloadBookingInvoice = (booking) => {
+  if (!booking) return;
+
+  const total = Number(booking.finalAmount || booking.totalAmount || 0);
+  const basePrice = Math.round(total / 1.18); // Calculating base from total (backward from 18% GST)
+  const gstAmount = total - basePrice;
+
+  const separator = "------------------------------------------";
+  
+  const invoiceTemplate = [
+    "NILGIRIS TRAVEL - OFFICIAL INVOICE",
+    "Digital Gateway to the Blue Mountains",
+    separator,
+    `INVOICE ID   : ${booking.bookingCode || "NT-DRAFT"}`,
+    `DATE ISSUED  : ${formatDate(booking.createdAt || new Date())}`,
+    `STATUS       : ${booking.status?.toUpperCase() || "CONFIRMED"}`,
+    separator,
     "",
-    `Booking Type: ${booking?.type || "N/A"}`,
-    `Title: ${booking?.title || "N/A"}`,
-    `Location: ${booking?.location || "N/A"}`,
-    `Travel Date: ${booking?.travelDateLabel || "N/A"}`,
+    "CUSTOMER DETAILS",
+    `NAME         : ${booking.travelerName || booking.billingName || "Valued Guest"}`,
+    `CONTACT      : ${booking.travelerPhone || "N/A"}`,
+    `EMAIL        : ${booking.travelerEmail || "N/A"}`,
     "",
-    "Billing Details",
-    `Name: ${booking?.billing?.name || "N/A"}`,
-    `Email: ${booking?.billing?.email || "N/A"}`,
-    `Phone: ${booking?.billing?.phone || "N/A"}`,
-    `Address: ${booking?.billing?.address || "N/A"}`,
+    "TRIP DETAILS",
+    `SERVICE      : ${booking.type || "Travel Service"}`,
+    `EXPERIENCE   : ${booking.title || "N/A"}`,
+    `LOCATION     : ${booking.location || "Nilgiris, Tamil Nadu"}`,
+    `TRAVEL DATE  : ${booking.travelDateLabel || booking.travelDate || "N/A"}`,
     "",
-    "Items",
-    ...(booking?.invoice?.items || []).map(
-      (item) => `${item.label} x${item.quantity} - ${formatCurrency(item.amount)}`,
-    ),
+    "PAYMENT SUMMARY",
+    separator,
+    `Base Amount          : ${formatCurrency(basePrice)}`,
+    `GST (18%)            : ${formatCurrency(gstAmount)}`,
+    separator,
+    `TOTAL PAID           : ${formatCurrency(total)}`,
+    separator,
     "",
-    `Total: ${formatCurrency(booking?.invoice?.total || booking?.totalAmount || 0)}`,
+    "IMPORTANT INFORMATION",
+    "1. Please carry a valid Govt. ID during travel.",
+    "2. For Cabs/Buses, reach 15 mins prior to departure.",
+    "3. Cancellation policies apply as per service terms.",
+    "",
+    "Support: hello@nilgiristravel.com",
+    "Thank you for choosing Nilgiris Travel!",
+    "www.nilgiristravel.com",
   ];
 
-  const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
+  // Logic to generate the file download
+  const blob = new Blob([invoiceTemplate.join("\n")], { type: "text/plain;charset=utf-8" });
   const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = `${booking?.bookingCode || "nilgiris-booking"}-invoice.txt`;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
+  const link = document.createElement("a");
+  
+  link.href = url;
+  link.download = `Invoice_${booking.bookingCode || "Booking"}.txt`;
+  document.body.appendChild(link);
+  link.click();
+  
+  // Cleanup
+  document.body.removeChild(link);
   URL.revokeObjectURL(url);
-}
+};

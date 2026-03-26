@@ -2,258 +2,111 @@ import { demoAdventures, demoCabOptions, demoPackages } from "./demoTravelData";
 import { parseApiError, logError } from "../utils/errorHandler";
 
 /**
- * Get available cab options with error handling
+ * Nilgiris Travel - Catalog Engine
+ * This service handles data fetching for Cabs, Packages, and Adventures.
+ * Standardized for both Demo and Real API integration.
+ */
+
+// Helper to simulate API latency (makes the project feel real)
+const simulateNetwork = (ms = 500) => new Promise(resolve => setTimeout(resolve, ms));
+
+/**
+ * 1. CAB SERVICES
+ * Wired to: /cab page
  */
 export async function getCabOptions(filters = {}) {
   try {
-    if (!Array.isArray(demoCabOptions)) {
-      throw new Error("Invalid cab options format");
+    await simulateNetwork(600);
+    let list = [...demoCabOptions];
+
+    if (filters.category && filters.category !== 'All') {
+      list = list.filter(cab => cab.category === filters.category);
     }
 
-    // Apply filters if provided
-    let filtered = demoCabOptions;
-
-    if (filters.category) {
-      filtered = filtered.filter(
-        (cab) =>
-          cab.category &&
-          cab.category.toLowerCase().includes(filters.category.toLowerCase())
-      );
+    if (filters.seats) {
+      list = list.filter(cab => cab.seats >= Number(filters.seats));
     }
 
-    if (filters.minPrice || filters.maxPrice) {
-      filtered = filtered.filter((cab) => {
-        const price = cab.baseFare || 0;
-        if (filters.minPrice && price < filters.minPrice) return false;
-        if (filters.maxPrice && price > filters.maxPrice) return false;
-        return true;
-      });
-    }
-
-    // Clone to avoid mutations
-    return JSON.parse(JSON.stringify(filtered));
+    return list;
   } catch (error) {
-    const appError = parseApiError(error);
-    logError(appError, { context: "getCabOptions", filters });
-    throw appError;
+    throw parseApiError(error);
   }
 }
 
 /**
- * Get available packages with error handling
+ * 2. TRAVEL PACKAGES
+ * Wired to: /packages page
  */
 export async function getPackagesCatalog(filters = {}) {
   try {
-    if (!Array.isArray(demoPackages)) {
-      throw new Error("Invalid packages format");
+    await simulateNetwork(700);
+    let list = [...demoPackages];
+
+    // Search Wiring
+    if (filters.search) {
+      const query = filters.search.toLowerCase();
+      list = list.filter(p => p.title.toLowerCase().includes(query) || p.location?.toLowerCase().includes(query));
     }
 
-    let filtered = demoPackages;
-
-    // Filter by destination
-    if (filters.destination) {
-      filtered = filtered.filter((pkg) =>
-        pkg.title
-          ?.toLowerCase()
-          .includes(filters.destination.toLowerCase())
-      );
+    // Filter Wiring
+    if (filters.category && filters.category !== 'All') {
+      list = list.filter(p => p.category === filters.category);
     }
 
-    // Filter by category
-    if (filters.category) {
-      filtered = filtered.filter(
-        (pkg) =>
-          pkg.category &&
-          pkg.category.toLowerCase() === filters.category.toLowerCase()
-      );
-    }
+    // Sort Wiring
+    if (filters.sortBy === "price-asc") list.sort((a, b) => a.price - b.price);
+    if (filters.sortBy === "price-desc") list.sort((a, b) => b.price - a.price);
+    if (filters.sortBy === "rating") list.sort((a, b) => b.rating - a.rating);
 
-    // Filter by price range
-    if (filters.minPrice || filters.maxPrice) {
-      filtered = filtered.filter((pkg) => {
-        const price = pkg.price || 0;
-        if (filters.minPrice && price < filters.minPrice) return false;
-        if (filters.maxPrice && price > filters.maxPrice) return false;
-        return true;
-      });
-    }
-
-    // Filter by rating
-    if (filters.minRating) {
-      filtered = filtered.filter(
-        (pkg) => (pkg.rating || 0) >= filters.minRating
-      );
-    }
-
-    // Sort
-    if (filters.sortBy) {
-      if (filters.sortBy === "price-asc") {
-        filtered.sort((a, b) => (a.price || 0) - (b.price || 0));
-      } else if (filters.sortBy === "price-desc") {
-        filtered.sort((a, b) => (b.price || 0) - (a.price || 0));
-      } else if (filters.sortBy === "rating") {
-        filtered.sort((a, b) => (b.rating || 0) - (a.rating || 0));
-      }
-    }
-
-    return JSON.parse(JSON.stringify(filtered));
+    return list;
   } catch (error) {
-    const appError = parseApiError(error);
-    logError(appError, { context: "getPackagesCatalog", filters });
-    throw appError;
+    throw parseApiError(error);
   }
 }
 
 /**
- * Get adventures catalog with error handling
+ * 3. ADVENTURE ACTIVITIES
+ * Wired to: /adventures page
  */
 export async function getAdventuresCatalog(filters = {}) {
   try {
-    if (!Array.isArray(demoAdventures)) {
-      throw new Error("Invalid adventures format");
+    await simulateNetwork(500);
+    let list = [...demoAdventures];
+
+    if (filters.category && filters.category !== 'All') {
+      list = list.filter(a => a.category === filters.category);
     }
 
-    let filtered = demoAdventures;
-
-    // Filter by category
-    if (filters.category) {
-      filtered = filtered.filter(
-        (adventure) =>
-          adventure.category &&
-          adventure.category.toLowerCase() === filters.category.toLowerCase()
-      );
-    }
-
-    // Filter by difficulty
     if (filters.difficulty) {
-      filtered = filtered.filter(
-        (adventure) =>
-          adventure.difficulty &&
-          adventure.difficulty.toLowerCase() === filters.difficulty.toLowerCase()
-      );
+      list = list.filter(a => a.difficulty === filters.difficulty);
     }
 
-    // Filter by price range
-    if (filters.minPrice || filters.maxPrice) {
-      filtered = filtered.filter((adventure) => {
-        const price = adventure.price || 0;
-        if (filters.minPrice && price < filters.minPrice) return false;
-        if (filters.maxPrice && price > filters.maxPrice) return false;
-        return true;
-      });
-    }
-
-    // Sort
-    if (filters.sortBy) {
-      if (filters.sortBy === "price-asc") {
-        filtered.sort((a, b) => (a.price || 0) - (b.price || 0));
-      } else if (filters.sortBy === "price-desc") {
-        filtered.sort((a, b) => (b.price || 0) - (a.price || 0));
-      } else if (filters.sortBy === "rating") {
-        filtered.sort((a, b) => (b.rating || 0) - (a.rating || 0));
-      }
-    }
-
-    return JSON.parse(JSON.stringify(filtered));
+    return list;
   } catch (error) {
-    const appError = parseApiError(error);
-    logError(appError, { context: "getAdventuresCatalog", filters });
-    throw appError;
+    throw parseApiError(error);
   }
 }
 
 /**
- * Get single cab details
+ * 4. UNIVERSAL DETAIL FETCHERS
+ * Wired to: Details pages and Billing redirection
  */
-export async function getCabDetails(cabId) {
+export async function getCatalogItemById(type, id) {
   try {
-    if (!cabId) {
-      throw parseApiError({
-        response: {
-          status: 400,
-          data: { error: "Cab ID is required", code: "VALIDATION_ERROR" },
-        },
-      });
+    await simulateNetwork(300);
+    let item;
+    const numericId = Number(id);
+
+    switch (type.toLowerCase()) {
+      case 'cab': item = demoCabOptions.find(c => c.id === numericId); break;
+      case 'package': item = demoPackages.find(p => p.id === numericId); break;
+      case 'adventure': item = demoAdventures.find(a => a.id === numericId); break;
+      default: throw new Error("Invalid Type");
     }
 
-    const cab = demoCabOptions.find((c) => c.id === cabId);
-    if (!cab) {
-      throw parseApiError({
-        response: {
-          status: 404,
-          data: { error: "Cab not found", code: "NOT_FOUND" },
-        },
-      });
-    }
-
-    return JSON.parse(JSON.stringify(cab));
+    if (!item) throw { response: { status: 404, data: { error: "Item not found" } } };
+    return item;
   } catch (error) {
-    const appError = parseApiError(error);
-    logError(appError, { context: "getCabDetails", id: cabId });
-    throw appError;
-  }
-}
-
-/**
- * Get single package details
- */
-export async function getPackageDetails(packageId) {
-  try {
-    if (!packageId) {
-      throw parseApiError({
-        response: {
-          status: 400,
-          data: { error: "Package ID is required", code: "VALIDATION_ERROR" },
-        },
-      });
-    }
-
-    const pkg = demoPackages.find((p) => p.id === packageId);
-    if (!pkg) {
-      throw parseApiError({
-        response: {
-          status: 404,
-          data: { error: "Package not found", code: "NOT_FOUND" },
-        },
-      });
-    }
-
-    return JSON.parse(JSON.stringify(pkg));
-  } catch (error) {
-    const appError = parseApiError(error);
-    logError(appError, { context: "getPackageDetails", id: packageId });
-    throw appError;
-  }
-}
-
-/**
- * Get single adventure details
- */
-export async function getAdventureDetails(adventureId) {
-  try {
-    if (!adventureId) {
-      throw parseApiError({
-        response: {
-          status: 400,
-          data: { error: "Adventure ID is required", code: "VALIDATION_ERROR" },
-        },
-      });
-    }
-
-    const adventure = demoAdventures.find((a) => a.id === adventureId);
-    if (!adventure) {
-      throw parseApiError({
-        response: {
-          status: 404,
-          data: { error: "Adventure not found", code: "NOT_FOUND" },
-        },
-      });
-    }
-
-    return JSON.parse(JSON.stringify(adventure));
-  } catch (error) {
-    const appError = parseApiError(error);
-    logError(appError, { context: "getAdventureDetails", id: adventureId });
-    throw appError;
+    throw parseApiError(error);
   }
 }

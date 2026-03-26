@@ -1,62 +1,69 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Star,
-  Wifi,
-  BatteryCharging,
-  MapPin,
-  Filter,
-  Coffee,
-  Tv,
-  Armchair,
-  Search,
-  Calendar,
+  Star, Wifi, BatteryCharging, MapPin, Filter,
+  Coffee, Tv, Armchair, Search, Calendar, ChevronRight, Info,
+  Map, User, Phone, Zap, Clock, ShieldCheck, X, Trash2
 } from "lucide-react";
 import { toast } from "sonner";
-import { useAuth } from "../context/AuthContext";
 import { useNavigate } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 import { getBuses, getBusSeats } from "../services/busService";
 import { formatCurrency } from "../utils/invoice";
+import { validators, validateRouteSearch } from "../utils/validators";
 
+// --- UTILS ---
 function formatDuration(start, end) {
+  if (!start || !end) return "N/A";
   const [startH, startM] = start.split(":").map(Number);
   const [endH, endM] = end.split(":").map(Number);
-  let minutes = endH * 60 + endM - (startH * 60 + startM);
-  if (minutes < 0) minutes += 24 * 60;
+  let minutes = (endH * 60 + endM) - (startH * 60 + startM);
+  if (minutes < 0) minutes += 24 * 60; // Overnight handler
   const hours = Math.floor(minutes / 60);
   const mins = minutes % 60;
-  return `${String(hours).padStart(2, "0")}h ${String(mins).padStart(2, "0")}m`;
+  return `${hours}h ${mins}m`;
 }
 
 export default function Bus() {
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
-  const [search, setSearch] = useState({ from: "Ooty", to: "Chennai", date: new Date().toISOString().slice(0, 10) });
+  
+  // --- STATE WIRING ---
+  const [search, setSearch] = useState({ 
+    from: "Ooty", 
+    to: "Chennai", 
+    date: new Date(Date.now() + 86400000).toISOString().slice(0, 10) 
+  });
+  
   const [filters, setFilters] = useState({ ac: false, sleeper: false, rating: 0 });
   const [sortBy, setSortBy] = useState("price");
   const [buses, setBuses] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [expandedBusId, setExpandedBusId] = useState(null);
 
+  // 1. DATA WIRING: Load Buses
   const loadBuses = async () => {
-    setLoading(true);
-    setError("");
+    // Validation Wiring
+    const error = validateRouteSearch(search.from, search.to);
+    if (error) return toast.error(error);
 
+    setLoading(true);
     try {
-      const response = await getBuses({ from: search.from, to: search.to });
-      setBuses(response);
-    } catch (loadError) {
-      setError(loadError.response?.data?.error || "Unable to load bus listings.");
+      const response = await getBuses(search);
+      setBuses(response || []);
+      if (response?.length > 0) {
+        toast.success(`Found ${response.length} services for your route.`);
+      }
+    } catch (err) {
+      toast.error("Bus service is temporarily offline.");
     } finally {
       setLoading(false);
     }
   };
 
-  useEffect(() => {
-    loadBuses();
-  }, []);
+  useEffect(() => { loadBuses(); }, []);
 
+  // 2. FILTER & SORT WIRING
   const filteredBuses = useMemo(() => {
     return [...buses]
       .filter((bus) => {
@@ -68,550 +75,413 @@ export default function Bus() {
       .sort((a, b) => {
         if (sortBy === "price") return a.price - b.price;
         if (sortBy === "rating") return Number(b.rating || 0) - Number(a.rating || 0);
-        if (sortBy === "seats") return b.availableSeats - a.availableSeats;
         return 0;
       });
   }, [buses, filters, sortBy]);
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] pb-20">
-      <div className="mx-auto max-w-6xl px-6 py-8">
-        <div className="grid gap-4 rounded-[2rem] bg-white p-3 shadow-2xl lg:grid-cols-4">
-            <SearchInput label="From" value={search.from} color="text-blue-600" onChange={(value) => setSearch((current) => ({ ...current, from: value }))} />
-            <SearchInput label="To" value={search.to} color="text-rose-600" onChange={(value) => setSearch((current) => ({ ...current, to: value }))} />
-            <div className="flex items-center gap-4 px-6 py-3">
-              <Calendar className="text-blue-600" size={20} />
-              <div className="text-left">
-                <p className="text-[10px] font-black uppercase tracking-widest text-gray-400">Date</p>
-                <input type="date" value={search.date} onChange={(e) => setSearch((current) => ({ ...current, date: e.target.value }))} className="font-bold text-gray-800 outline-none" />
+    <div className="min-h-screen bg-[#F8FAFC] pb-20 pt-24 md:pt-32">
+      
+      {/* --- HERO / SEARCH PANEL --- */}
+      <div className="max-w-7xl mx-auto px-6 mb-12">
+        <div className="bg-slate-900 rounded-[3rem] p-8 md:p-12 relative overflow-hidden shadow-2xl">
+          <div className="absolute top-0 left-0 w-full h-full bg-[url('https://www.transparenttextures.com/patterns/carbon-fibre.png')] opacity-10" />
+          
+          <div className="relative z-10">
+            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mb-10 text-center lg:text-left">
+              <h1 className="text-4xl md:text-5xl font-black text-white tracking-tight mb-4">
+                Mountain <span className="text-blue-500">Connect.</span>
+              </h1>
+              <p className="text-slate-400 font-medium">Verified daily bus routes from Ooty to South India's major hubs.</p>
+            </motion.div>
+
+            <div className="grid gap-4 bg-white p-3 rounded-[2.5rem] shadow-xl lg:grid-cols-4 items-center">
+              <SearchInput 
+                label="Departure" value={search.from} 
+                icon={<MapPin className="text-blue-600" size={18}/>} 
+                onChange={(val) => setSearch({...search, from: val})} 
+              />
+              <SearchInput 
+                label="Destination" value={search.to} 
+                icon={<MapPin className="text-rose-600" size={18}/>} 
+                onChange={(val) => setSearch({...search, to: val})} 
+              />
+              <div className="flex items-center gap-4 px-6 py-2 border-l border-slate-100">
+                <Calendar className="text-blue-600" size={18} />
+                <div className="flex-1">
+                  <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Date</p>
+                  <input 
+                    type="date" value={search.date} 
+                    onChange={(e) => setSearch({...search, date: e.target.value})} 
+                    className="font-bold text-slate-900 outline-none w-full bg-transparent text-sm cursor-pointer" 
+                  />
+                </div>
               </div>
+              <button onClick={loadBuses} className="bg-blue-600 hover:bg-blue-700 text-white font-black py-4 rounded-2xl transition-all flex items-center justify-center gap-2 active:scale-95 shadow-lg shadow-blue-500/20">
+                <Search size={18} /> SEARCH BUSES
+              </button>
             </div>
-            <button onClick={loadBuses} className="flex items-center justify-center gap-2 rounded-2xl bg-blue-600 py-4 font-black text-white transition-all hover:bg-blue-700 active:scale-95">
-              <Search size={20} /> SEARCH
-            </button>
           </div>
+        </div>
       </div>
 
-      <div className="mx-auto grid max-w-6xl gap-8 px-6 py-8 lg:grid-cols-12">
+      <div className="mx-auto grid max-w-7xl gap-8 px-6 py-8 lg:grid-cols-12">
+        
+        {/* --- FILTERS SIDEBAR --- */}
         <aside className="lg:col-span-3">
-          <div className="sticky top-24 rounded-3xl border border-gray-100 bg-white p-6 shadow-sm">
-            <h3 className="mb-6 flex items-center gap-2 text-xs font-black uppercase tracking-widest text-gray-400">
-              <Filter size={16} /> Filters
-            </h3>
-            <FilterCheckbox label="A/C Buses" checked={filters.ac} onChange={(checked) => setFilters((current) => ({ ...current, ac: checked }))} />
-            <FilterCheckbox label="Sleeper Buses" checked={filters.sleeper} onChange={(checked) => setFilters((current) => ({ ...current, sleeper: checked }))} />
-            <div className="my-6 h-px bg-gray-100" />
-            <label className="mb-2 block text-[10px] font-black uppercase tracking-widest text-gray-400">Minimum Rating</label>
-            <select value={filters.rating} onChange={(e) => setFilters((current) => ({ ...current, rating: Number(e.target.value) }))} className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm font-bold text-slate-700 outline-none">
-              <option value={0}>All ratings</option>
-              <option value={4}>4.0 and above</option>
-              <option value={4.5}>4.5 and above</option>
-            </select>
+          <div className="bg-white p-8 rounded-[2.5rem] border border-slate-200 shadow-sm sticky top-32">
+            <div className="flex items-center justify-between mb-8">
+              <h3 className="text-xs font-black uppercase tracking-widest text-slate-900 flex items-center gap-2">
+                <Filter size={16} className="text-blue-600" /> Refine
+              </h3>
+              <button onClick={() => setFilters({ac: false, sleeper: false, rating: 0})} className="text-[10px] font-black text-blue-600 hover:underline">Reset</button>
+            </div>
+            
+            <div className="space-y-5">
+              <FilterCheckbox label="AC Services" checked={filters.ac} onChange={(val) => setFilters({...filters, ac: val})} />
+              <FilterCheckbox label="Sleeper Berths" checked={filters.sleeper} onChange={(val) => setFilters({...filters, sleeper: val})} />
+              
+              <div className="pt-6 border-t border-slate-100">
+                <label className="text-[10px] font-black uppercase text-slate-400 block mb-3 tracking-widest">Min. Rating</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {[4, 3].map(r => (
+                    <button 
+                      key={r}
+                      onClick={() => setFilters({...filters, rating: r === filters.rating ? 0 : r})}
+                      className={`py-2.5 rounded-xl border-2 transition-all font-black text-xs ${filters.rating === r ? 'bg-blue-600 border-blue-600 text-white shadow-md' : 'bg-white border-slate-50 text-slate-500'}`}
+                    >
+                      {r}+ Stars
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
           </div>
         </aside>
 
-        <main className="space-y-6 lg:col-span-9">
-          <div className="flex items-center justify-between px-4 text-sm font-bold text-slate-500">
-            <p>{filteredBuses.length} buses found</p>
-            <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-700 outline-none">
-              <option value="price">Cheapest</option>
-              <option value="rating">Highest Rated</option>
-              <option value="seats">Most Seats</option>
-            </select>
+        {/* --- BUS LISTINGS --- */}
+        <main className="lg:col-span-9 space-y-6">
+          <div className="flex justify-between items-center px-4">
+            <p className="text-sm font-bold text-slate-500">{filteredBuses.length} Services Available</p>
+            <div className="flex items-center gap-3">
+              <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Sort by:</span>
+              <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="bg-white border border-slate-200 px-4 py-2 rounded-xl text-xs font-black outline-none cursor-pointer hover:border-blue-500 transition-colors">
+                <option value="price">Lowest Price</option>
+                <option value="rating">Passenger Rating</option>
+              </select>
+            </div>
           </div>
 
           {loading ? (
-            Array.from({ length: 3 }).map((_, index) => <div key={index} className="h-52 animate-pulse rounded-[2.5rem] bg-white" />)
-          ) : error ? (
-            <div className="rounded-[2.5rem] border border-rose-100 bg-white p-10 text-center">
-              <h3 className="mb-2 text-xl font-black text-slate-900">Unable to load buses</h3>
-              <p className="text-slate-500">{error}</p>
+            <div className="space-y-4">
+              {[1, 2, 3].map(i => <div key={i} className="h-48 bg-white border border-slate-100 animate-pulse rounded-[2.5rem]" />)}
             </div>
           ) : filteredBuses.length === 0 ? (
-            <div className="rounded-[2.5rem] border border-slate-100 bg-white p-10 text-center">
-              <h3 className="mb-2 text-xl font-black text-slate-900">No buses found</h3>
-              <p className="text-slate-500">Try changing route, date, or filters.</p>
+            <div className="text-center py-24 bg-white rounded-[3rem] border border-slate-200 shadow-sm">
+               <Zap size={64} className="mx-auto text-slate-100 mb-4" />
+               <h3 className="text-xl font-black text-slate-900">No buses found</h3>
+               <p className="text-slate-500 text-sm mt-2">Try changing your route or clearing the filters.</p>
             </div>
-          ) : (
-            filteredBuses.map((bus, index) => (
-              <motion.div
-                key={bus.id}
-                layout
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: index * 0.1 }}
-                className={`group relative overflow-hidden rounded-3xl bg-white shadow-lg ring-1 transition-all duration-300 hover:shadow-2xl ${
-                  expandedBusId === bus.id
-                    ? "ring-[#0EA5E9] shadow-2xl shadow-[#0EA5E9]/20"
-                    : "ring-slate-200/50 hover:ring-slate-300/50"
-                }`}
-              >
-                <div className="relative h-48 overflow-hidden">
-                  <img
-                    src={bus.image || "https://images.unsplash.com/photo-1570125909232-eb263c188f7e"}
-                    alt={bus.name}
-                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
-                  <div className="absolute bottom-4 left-4 right-4">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <h2 className="text-xl font-black text-white">{bus.name}</h2>
-                        <p className="text-sm text-white/90">{bus.busType}</p>
+          ) : filteredBuses.map((bus) => (
+            <motion.div 
+              layout
+              key={bus.id} 
+              className={`bg-white rounded-[2.5rem] border transition-all duration-300 overflow-hidden ${expandedBusId === bus.id ? 'border-blue-600 shadow-2xl shadow-blue-900/10' : 'border-slate-100 hover:border-blue-300 shadow-sm'}`}
+            >
+              <div className="p-6 md:p-10 flex flex-col md:flex-row gap-8">
+                {/* Information Column */}
+                <div className="flex-1">
+                  <div className="flex items-center gap-3 mb-6">
+                    <h2 className="text-2xl font-black text-slate-900 leading-none">{bus.name}</h2>
+                    <span className="bg-blue-600 text-white text-[9px] font-black px-3 py-1 rounded-full uppercase tracking-widest italic">{bus.busType}</span>
+                  </div>
+                  
+                  <div className="flex items-center justify-between mb-8 max-w-md">
+                    <div>
+                      <p className="text-2xl font-black text-slate-900">{bus.departureTime}</p>
+                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em]">{bus.from}</p>
+                    </div>
+                    <div className="flex-1 px-10 relative">
+                      <div className="text-center mb-1">
+                         <span className="text-[9px] font-black text-blue-600 uppercase tracking-[0.3em]">{formatDuration(bus.departureTime, bus.arrivalTime)}</span>
                       </div>
-                      <div className="text-right">
-                        <div className="text-2xl font-black text-white drop-shadow-lg">
-                          {formatCurrency(bus.price)}
-                        </div>
-                        <div className="flex items-center gap-1 rounded-full bg-white/20 px-2 py-1 text-xs font-bold text-white backdrop-blur-sm">
-                          <Star size={12} fill="white" />
-                          {bus.rating}
-                        </div>
+                      <div className="w-full h-px bg-slate-200 relative">
+                        <div className="absolute top-1/2 left-0 -translate-y-1/2 w-2 h-2 rounded-full bg-slate-300" />
+                        <div className="absolute top-1/2 right-0 -translate-y-1/2 w-2 h-2 rounded-full bg-blue-600 shadow-[0_0_8px_rgba(37,99,235,0.5)]" />
                       </div>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-2xl font-black text-slate-900">{bus.arrivalTime}</p>
+                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em]">{bus.to}</p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-4">
+                    <div className="flex items-center gap-1.5 bg-emerald-50 text-emerald-600 px-3 py-1.5 rounded-xl text-xs font-black border border-emerald-100">
+                      <Star size={14} className="fill-emerald-600" /> {bus.rating}
+                    </div>
+                    <div className="flex items-center gap-4 text-slate-300">
+                      <Wifi size={18} /> <BatteryCharging size={18} /> <Tv size={18} />
                     </div>
                   </div>
                 </div>
 
-                <div className="p-6">
-                  <div className="mb-4 flex flex-wrap gap-2">
-                    <span className="rounded-full bg-gradient-to-r from-[#0EA5E9] to-[#6366F1] px-3 py-1 text-xs font-black text-white">
-                      {bus.busType.toUpperCase()}
-                    </span>
-                    <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600">
-                      {bus.availableSeats} seats left
-                    </span>
-                  </div>
-
-                  <div className="mb-6 flex items-center justify-between">
-                    <div className="text-center">
-                      <div className="text-lg font-black text-slate-800">{bus.departureTime}</div>
-                      <div className="text-xs font-bold uppercase tracking-widest text-slate-500">{bus.from}</div>
-                    </div>
-
-                    <div className="flex-1 px-4">
-                      <div className="relative">
-                        <div className="h-0.5 w-full bg-gradient-to-r from-slate-200 to-slate-300"></div>
-                        <div className="absolute left-1/2 top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-400"></div>
-                      </div>
-                      <div className="mt-2 text-center text-xs font-black uppercase tracking-widest text-slate-400">
-                        {formatDuration(bus.departureTime, bus.arrivalTime)}
-                      </div>
-                    </div>
-
-                    <div className="text-center">
-                      <div className="text-lg font-black text-slate-800">{bus.arrivalTime}</div>
-                      <div className="text-xs font-bold uppercase tracking-widest text-slate-500">{bus.to}</div>
-                    </div>
-                  </div>
-
-                  <div className="mb-6 flex items-center justify-center gap-3">
-                    {(bus.amenities || []).slice(0, 4).map((amenity) => (
-                      <div key={amenity} className="flex items-center gap-1 rounded-full bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600">
-                        <AmenityIcon type={amenity} />
-                        <span className="capitalize">{amenity}</span>
-                      </div>
-                    ))}
-                  </div>
-
-                  <button
-                    onClick={() => setExpandedBusId((current) => current === bus.id ? null : bus.id)}
-                    className={`w-full rounded-2xl py-4 text-sm font-black uppercase tracking-widest transition-all ${
-                      expandedBusId === bus.id
-                        ? 'bg-gradient-to-r from-slate-800 to-slate-900 text-white shadow-lg'
-                        : 'bg-gradient-to-r from-[#0EA5E9] to-[#6366F1] text-white shadow-lg hover:shadow-xl hover:scale-105'
+                {/* Price/Action Column */}
+                <div className="md:w-56 md:border-l md:border-slate-100 md:pl-10 flex flex-col justify-center text-center md:text-right">
+                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-1">Seats from</p>
+                  <p className="text-4xl font-black text-slate-900 mb-6">{formatCurrency(bus.price)}</p>
+                  <button 
+                    onClick={() => setExpandedBusId(expandedBusId === bus.id ? null : bus.id)}
+                    className={`py-4 px-8 rounded-2xl font-black text-xs uppercase tracking-widest transition-all shadow-xl active:scale-95 ${
+                      expandedBusId === bus.id 
+                        ? "bg-slate-900 text-white" 
+                        : "bg-blue-600 text-white hover:bg-blue-700 hover:-translate-y-1"
                     }`}
                   >
                     {expandedBusId === bus.id ? "Close Selection" : "Select Seats"}
                   </button>
+                  <p className="text-[10px] font-bold text-rose-500 mt-4 flex items-center justify-center md:justify-end gap-1.5">
+                    <Zap size={12} className="fill-rose-500 animate-pulse" /> {bus.availableSeats} Berths Left
+                  </p>
                 </div>
+              </div>
 
-                <AnimatePresence>
-                  {expandedBusId === bus.id && (
-                    <motion.div
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: "auto", opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      className="border-t border-slate-100 bg-slate-50/50"
-                    >
-                      <SeatSelector bus={bus} searchDate={search.date} isAuthenticated={isAuthenticated} onRequireAuth={() => navigate("/login")} />
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </motion.div>
-            ))
-          )}
+              {/* EXPANDED PANEL WIRING */}
+              <AnimatePresence>
+                {expandedBusId === bus.id && (
+                  <motion.div 
+                    initial={{ height: 0, opacity: 0 }} 
+                    animate={{ height: 'auto', opacity: 1 }} 
+                    exit={{ height: 0, opacity: 0 }}
+                    className="bg-slate-50 border-t border-slate-100 overflow-hidden"
+                  >
+                    <SeatSelector bus={bus} searchDate={search.date} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </motion.div>
+          ))}
         </main>
       </div>
     </div>
   );
 }
 
-function SeatSelector({ bus, searchDate, isAuthenticated, onRequireAuth }) {
+// --- MASTER SUB-COMPONENT: SEAT SELECTOR ---
+
+function SeatSelector({ bus, searchDate }) {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState("seats");
-  const [selectedDeck, setSelectedDeck] = useState("Lower");
+  const { isAuthenticated } = useAuth();
+  
   const [selectedSeats, setSelectedSeats] = useState([]);
-  const [boarding, setBoarding] = useState(bus.boardingPoints[0]);
-  const [dropping, setDropping] = useState(bus.droppingPoints[0]);
-  const [passenger, setPassenger] = useState({ name: "", phone: "" });
-  const [seats, setSeats] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [seats, setSeats] = useState([]);
+  const [boarding, setBoarding] = useState(bus.boardingPoints?.[0] || null);
+  const [dropping, setDropping] = useState(bus.droppingPoints?.[0] || null);
+  const [passenger, setPassenger] = useState({ name: "", phone: "" });
+
+  // 1. DATA WIRING: Load Seat Map
   useEffect(() => {
-    let isMounted = true;
-
-    const loadSeats = async () => {
-      setLoading(true);
-      try {
-        const response = await getBusSeats(bus.id);
-        if (isMounted) {
-          setSeats(response);
-        }
-      } finally {
-        if (isMounted) {
-          setLoading(false);
-        }
-      }
-    };
-
-    loadSeats();
-    return () => {
-      isMounted = false;
-    };
+    getBusSeats(bus.id).then(res => {
+      setSeats(res || []);
+      setLoading(false);
+    });
   }, [bus.id]);
 
+  // 2. TOGGLE LOGIC
   const toggleSeat = (seat) => {
     if (seat.status === "Booked") return;
-    setSelectedSeats((current) =>
-      current.find((entry) => entry.id === seat.id)
-        ? current.filter((entry) => entry.id !== seat.id)
-        : [...current, seat],
-    );
+    const isSelected = selectedSeats.find(s => s.id === seat.id);
+    if (isSelected) {
+      setSelectedSeats(selectedSeats.filter(s => s.id !== seat.id));
+    } else {
+      if (selectedSeats.length >= 6) return toast.error("Maximum 6 seats allowed per booking.");
+      setSelectedSeats([...selectedSeats, seat]);
+    }
   };
 
-  const total = selectedSeats.reduce((sum, seat) => sum + seat.price, 0);
+  const total = selectedSeats.reduce((sum, s) => sum + s.price, 0);
 
-  const handleBookBus = async () => {
+  // 3. FINAL WIRING: Handover to Billing
+  const handleBooking = () => {
     if (!isAuthenticated) {
-      toast.info("Please sign in to continue with bus booking.");
-      onRequireAuth();
-      return;
+      toast.info("Identification Required", { description: "Please sign in to proceed with booking." });
+      return navigate("/login", { state: { from: "/bus" } });
     }
 
-    if (!passenger.name || !passenger.phone || selectedSeats.length === 0) {
-      toast.error("Select seats and fill passenger details.");
-      return;
-    }
+    if (selectedSeats.length === 0) return toast.error("Please select at least one seat.");
+    
+    // Using Unified Validation logic
+    const phoneCheck = validators.phone(passenger.phone);
+    const nameCheck = validators.name(passenger.name);
 
+    if (!nameCheck.valid) return toast.error(nameCheck.message);
+    if (!phoneCheck.valid) return toast.error(phoneCheck.message);
+    if (!boarding || !dropping) return toast.error("Select pickup and drop points.");
+
+    // SUCCESS: Construct final state for Billing Page
     navigate("/billing", {
       state: {
         type: "Bus",
         busId: bus.id,
-        title: `${bus.from} to ${bus.to}`,
-        location: `${bus.from} - ${bus.to}`,
-        travelDate: `${searchDate}T${bus.departureTime}:00`,
-        travelDateLabel: `${searchDate} - ${bus.departureTime}`,
-        seatIds: selectedSeats.map((seat) => seat.id),
+        title: `${bus.name} - ${bus.busType}`,
+        location: `${bus.from} to ${bus.to}`,
+        travelDate: searchDate,
+        travelDateLabel: `${new Date(searchDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })} at ${bus.departureTime}`,
+        seatIds: selectedSeats.map(s => s.seatNumber),
         travelers: selectedSeats.length,
         totalAmount: total,
-        travelerName: passenger.name,
-        travelerPhone: passenger.phone,
-        boardingPoint: boarding?.name,
-        droppingPoint: dropping?.name,
-      },
+        passengerName: nameCheck.value,
+        passengerPhone: phoneCheck.value,
+        boarding: boarding.name,
+        dropping: dropping.name
+      }
     });
   };
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200/50 bg-white shadow-lg">
-      <div className="flex border-b border-slate-100 bg-gradient-to-r from-slate-50 to-white">
-        {["seats", "boarding", "policy"].map((tab) => (
-          <button
-            key={tab}
-            onClick={() => setActiveTab(tab)}
-            className={`flex-1 border-b-2 px-6 py-4 text-xs font-black uppercase tracking-widest transition-all ${
-              activeTab === tab
-                ? "border-[#0EA5E9] bg-white text-[#0EA5E9]"
-                : "border-transparent text-slate-500 hover:text-slate-700"
-            }`}
-          >
-            {tab}
-          </button>
-        ))}
-      </div>
-
-      <div className="grid lg:grid-cols-12">
-        <div className="p-8 lg:col-span-8">
-          {activeTab === "seats" && (
-            <div className="space-y-8">
-              <div className="flex justify-center">
-                <div className="inline-flex rounded-2xl bg-slate-100 p-1">
-                  {["Lower", "Upper"].map((deck) => (
-                    <button
-                      key={deck}
-                      onClick={() => setSelectedDeck(deck)}
-                      className={`rounded-xl px-6 py-3 text-sm font-black transition-all ${
-                        selectedDeck === deck
-                          ? "bg-white text-[#0EA5E9] shadow-lg"
-                          : "text-slate-600 hover:text-slate-800"
-                      }`}
-                    >
-                      {deck} Deck
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-8 md:flex-row">
-                <div className="flex-1">
-                  {loading ? (
-                    <div className="mx-auto h-80 w-80 animate-pulse rounded-3xl border-4 border-slate-200 bg-white p-8" />
-                  ) : (
-                    <div className="mx-auto max-w-md rounded-3xl border-4 border-slate-200 bg-gradient-to-br from-white to-slate-50 p-8 shadow-inner">
-                      <div className="mb-6 text-center">
-                        <div className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-4 py-2 text-xs font-bold text-slate-600">
-                          <div className="h-2 w-2 rounded-full bg-green-500"></div>
-                          Driver
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-4 gap-3">
-                        {seats.filter((seat) => seat.deck === selectedDeck).map((seat) => (
-                          <motion.button
-                            key={seat.id}
-                            whileHover={{ scale: seat.status === "Booked" ? 1 : 1.05 }}
-                            whileTap={{ scale: seat.status === "Booked" ? 1 : 0.95 }}
-                            onClick={() => toggleSeat(seat)}
-                            className={`relative flex h-12 items-center justify-center rounded-xl border-2 transition-all duration-200 ${
-                              seat.status === "Booked"
-                                ? "cursor-not-allowed border-red-200 bg-red-50"
-                                : seat.status === "Female"
-                                ? "border-pink-300 bg-pink-50 text-pink-600 hover:border-pink-400"
-                                : selectedSeats.find((entry) => entry.id === seat.id)
-                                ? "border-[#0EA5E9] bg-gradient-to-r from-[#0EA5E9] to-[#6366F1] text-white shadow-lg"
-                                : "border-slate-300 bg-white text-slate-600 hover:border-[#0EA5E9]/50 hover:shadow-md"
-                            }`}
-                          >
-                            {seat.type === "Sleeper" ? (
-                              <span className="text-xs font-black">{seat.seatNumber}</span>
-                            ) : (
-                              <Armchair size={16} />
-                            )}
-                            {seat.status === "Booked" && (
-                              <div className="absolute inset-0 flex items-center justify-center rounded-xl bg-red-500/20">
-                                <div className="h-1 w-4 rounded-full bg-red-500"></div>
-                              </div>
-                            )}
-                          </motion.button>
-                        ))}
-                      </div>
-
-                      <div className="mt-6 flex items-center justify-center gap-6 text-xs">
-                        <div className="flex items-center gap-2">
-                          <div className="h-4 w-4 rounded border-2 border-slate-300 bg-white"></div>
-                          <span className="font-bold text-slate-600">Available</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <div className="h-4 w-4 rounded border-2 border-[#0EA5E9] bg-gradient-to-r from-[#0EA5E9] to-[#6366F1]"></div>
-                          <span className="font-bold text-slate-600">Selected</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <div className="h-4 w-4 rounded border-2 border-red-300 bg-red-50">
-                            <div className="h-1 w-2 rounded-full bg-red-500 mx-auto mt-1.5"></div>
-                          </div>
-                          <span className="font-bold text-slate-600">Booked</span>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <div className="w-full space-y-6 md:w-80">
-                  <PointPicker title="Boarding" list={bus.boardingPoints} value={boarding} onChange={setBoarding} />
-                  <PointPicker title="Dropping" list={bus.droppingPoints} value={dropping} onChange={setDropping} />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {activeTab === "boarding" && (
-            <div className="grid gap-8 md:grid-cols-2">
-              <PointPicker title="Boarding" list={bus.boardingPoints} value={boarding} onChange={setBoarding} />
-              <PointPicker title="Dropping" list={bus.droppingPoints} value={dropping} onChange={setDropping} />
-            </div>
-          )}
-
-          {activeTab === "policy" && (
-            <div className="space-y-4 rounded-2xl bg-gradient-to-r from-slate-50 to-blue-50/30 p-6">
-              <PolicyItem title="Cancellation" description="Free cancellation up to 12 hours before departure." />
-              <PolicyItem title="Boarding" description="Carry a valid government ID and reach the pickup point 15 minutes early." />
-              <PolicyItem title="Luggage" description="One cabin bag and one medium bag are included in the fare." />
-            </div>
-          )}
+    <div className="grid lg:grid-cols-12">
+      
+      {/* Visual Seat Map */}
+      <div className="lg:col-span-8 p-8 md:p-12 bg-white border-r border-slate-100">
+        <div className="flex justify-between items-center mb-10">
+          <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
+            <Armchair size={14} className="text-blue-600" /> Deck Map
+          </h4>
+          <div className="bg-slate-100 px-4 py-1.5 rounded-lg text-[10px] font-black text-slate-500 uppercase tracking-widest">
+            Front (Driver Side)
+          </div>
         </div>
-
-        <div className="border-l border-slate-100 bg-gradient-to-b from-slate-50 to-white p-8 lg:col-span-4">
-          <h3 className="mb-6 text-sm font-black uppercase tracking-widest text-slate-600">Trip Summary</h3>
-
-          {selectedSeats.length > 0 ? (
-            <div className="flex h-full flex-col">
-              <div className="space-y-3">
-                {selectedSeats.map((seat) => (
-                  <motion.div
-                    key={seat.id}
-                    initial={{ opacity: 0, x: -20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    className="flex items-center justify-between rounded-xl bg-white p-3 shadow-sm"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0EA5E9]/10">
-                        <Armchair size={16} className="text-[#0EA5E9]" />
-                      </div>
-                      <span className="text-sm font-black text-slate-800">Seat {seat.seatNumber}</span>
-                    </div>
-                    <span className="text-sm font-black text-slate-600">{formatCurrency(seat.price)}</span>
-                  </motion.div>
-                ))}
-              </div>
-
-              <div className="mt-6 space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <input
-                  value={passenger.name}
-                  onChange={(e) => setPassenger((current) => ({ ...current, name: e.target.value }))}
-                  placeholder="Passenger name"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-800 outline-none transition-all focus:border-[#0EA5E9] focus:bg-white focus:ring-2 focus:ring-[#0EA5E9]/20"
-                />
-                <input
-                  value={passenger.phone}
-                  onChange={(e) => setPassenger((current) => ({ ...current, phone: e.target.value }))}
-                  placeholder="Phone number"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-800 outline-none transition-all focus:border-[#0EA5E9] focus:bg-white focus:ring-2 focus:ring-[#0EA5E9]/20"
-                />
-              </div>
-
-              <div className="mt-auto border-t border-dashed border-slate-300 pt-6">
-                <div className="flex items-center justify-between text-2xl font-black text-[#0EA5E9]">
-                  <span>Total</span>
-                  <span>{formatCurrency(total)}</span>
-                </div>
+        
+        {loading ? (
+          <div className="h-64 flex flex-col items-center justify-center gap-3">
+             <div className="w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
+             <p className="text-xs font-bold text-slate-400 uppercase">Fetching Availability...</p>
+          </div>
+        ) : (
+          <div className="max-w-md mx-auto border-2 border-slate-50 rounded-[3rem] p-10 bg-slate-50/30 shadow-inner">
+            <div className="grid grid-cols-4 gap-4">
+              {seats.map((seat) => (
                 <button
-                  onClick={handleBookBus}
-                  className="mt-6 w-full rounded-2xl bg-gradient-to-r from-[#F59E0B] to-[#F59E0B]/80 py-4 text-lg font-black uppercase tracking-widest text-white shadow-lg shadow-orange-200 transition-all hover:scale-105 hover:shadow-xl"
+                  key={seat.id}
+                  onClick={() => toggleSeat(seat)}
+                  className={`h-14 rounded-2xl border-2 transition-all flex items-center justify-center font-black text-[10px] ${
+                    seat.status === "Booked" ? "bg-slate-200 border-slate-200 text-slate-400 cursor-not-allowed" :
+                    selectedSeats.find(s => s.id === seat.id) ? "bg-blue-600 border-blue-600 text-white shadow-xl scale-105" :
+                    "bg-white border-slate-200 text-slate-700 hover:border-blue-600"
+                  }`}
                 >
-                  Continue to Booking
+                  {seat.seatNumber}
                 </button>
-              </div>
+              ))}
             </div>
-          ) : (
-            <div className="flex h-full flex-col items-center justify-center text-slate-400">
-              <div className="mb-4 rounded-full bg-slate-100 p-6">
-                <Armchair size={48} />
-              </div>
-              <p className="text-sm font-black uppercase tracking-widest">Select Your Seats</p>
-              <p className="mt-2 text-center text-xs text-slate-500">Choose your preferred seats from the layout above</p>
+            
+            <div className="mt-14 flex justify-center gap-8 text-[10px] font-black uppercase text-slate-400 tracking-widest">
+               <div className="flex items-center gap-2"><div className="w-4 h-4 bg-white border border-slate-200 rounded" /> Available</div>
+               <div className="flex items-center gap-2"><div className="w-4 h-4 bg-blue-600 rounded" /> Selected</div>
+               <div className="flex items-center gap-2"><div className="w-4 h-4 bg-slate-200 rounded" /> Booked</div>
             </div>
-          )}
+          </div>
+        )}
+      </div>
+
+      {/* Passenger Details & Summary */}
+      <div className="lg:col-span-4 p-8 md:p-10 flex flex-col justify-between h-full bg-slate-50/50">
+        <div className="space-y-10">
+          <section>
+            <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-6">1. Traveler Details</h4>
+            <div className="space-y-3">
+               <PassengerInput icon={<User size={16}/>} placeholder="Full Guest Name" value={passenger.name} onChange={v => setPassenger({...passenger, name: v})} />
+               <PassengerInput icon={<Phone size={16}/>} type="tel" placeholder="Primary Phone" value={passenger.phone} onChange={v => setPassenger({...passenger, phone: v})} />
+            </div>
+          </section>
+
+          <section>
+            <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-6">2. Journey Nodes</h4>
+            <div className="space-y-4">
+               <PointSelector label="Boarding Point" points={bus.boardingPoints} value={boarding} onChange={setBoarding} />
+               <PointSelector label="Dropping Point" points={bus.droppingPoints} value={dropping} onChange={setDropping} />
+            </div>
+          </section>
+        </div>
+
+        <div className="mt-12 pt-8 border-t border-slate-200">
+          <div className="flex justify-between items-end mb-8">
+            <div>
+              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">{selectedSeats.length} Seat(s) Chosen</p>
+              <p className="text-4xl font-black text-blue-600">{formatCurrency(total)}</p>
+            </div>
+            <div className="bg-blue-600/10 p-3 rounded-2xl text-blue-600">
+               <ShieldCheck size={28} />
+            </div>
+          </div>
+          
+          <button 
+            onClick={handleBooking}
+            className="w-full bg-blue-600 hover:bg-blue-700 text-white font-black py-5 rounded-2xl shadow-xl shadow-blue-900/20 transition-all flex items-center justify-center gap-2 group active:scale-95"
+          >
+            PROCEED TO CHECKOUT <ChevronRight size={18} className="group-hover:translate-x-1 transition-transform" />
+          </button>
         </div>
       </div>
     </div>
   );
 }
 
-function SearchInput({ label, value, color, onChange }) {
+// --- UI ATOMS ---
+
+function SearchInput({ label, value, icon, onChange }) {
   return (
-    <div className="flex items-center gap-4 px-6 py-3">
-      <MapPin className={color} size={20} />
-      <div className="text-left">
-        <p className="text-[10px] font-black uppercase tracking-widest text-gray-400">{label}</p>
-        <input value={value} onChange={(e) => onChange(e.target.value)} className="w-full font-bold text-gray-800 outline-none" />
+    <div className="flex items-center gap-4 px-6 py-2">
+      {icon}
+      <div className="flex-1">
+        <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">{label}</p>
+        <input 
+          value={value} 
+          onChange={(e) => onChange(e.target.value)} 
+          className="font-black text-slate-900 outline-none w-full bg-transparent text-sm" 
+          placeholder="Location"
+        />
       </div>
     </div>
   );
-}
-
-function StopBlock({ time, city }) {
-  return (
-    <div className="text-center">
-      <p className="text-xl font-black text-slate-800">{time}</p>
-      <p className="text-xs font-bold uppercase text-slate-400">{city}</p>
-    </div>
-  );
-}
-
-function PointPicker({ title, list, value, onChange }) {
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-      <h4 className="mb-4 text-sm font-black uppercase tracking-widest text-slate-600">{title} Point</h4>
-      <div className="space-y-4">
-        {list.map((point, index) => (
-          <motion.div
-            key={point.id}
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: index * 0.1 }}
-            onClick={() => onChange(point)}
-            className={`group relative flex cursor-pointer items-start gap-4 rounded-xl p-4 transition-all ${
-              value.id === point.id
-                ? "bg-gradient-to-r from-[#0EA5E9]/10 to-[#6366F1]/10 ring-2 ring-[#0EA5E9]/20"
-                : "hover:bg-slate-50"
-            }`}
-          >
-            <div className={`relative flex h-5 w-5 items-center justify-center rounded-full border-2 transition-all ${
-              value.id === point.id
-                ? "border-[#0EA5E9] bg-[#0EA5E9]"
-                : "border-slate-300 group-hover:border-[#0EA5E9]/50"
-            }`}>
-              <div className={`h-2 w-2 rounded-full transition-all ${
-                value.id === point.id ? "bg-white" : "bg-transparent"
-              }`} />
-            </div>
-
-            <div className="flex-1">
-              <div className="flex items-center justify-between">
-                <p className={`text-sm font-black transition-colors ${
-                  value.id === point.id ? "text-[#0EA5E9]" : "text-slate-800"
-                }`}>
-                  {point.time}
-                </p>
-                {index < list.length - 1 && (
-                  <div className="hidden md:block h-8 w-px bg-slate-200"></div>
-                )}
-              </div>
-              <p className="mt-1 text-xs font-bold uppercase tracking-wider text-slate-500">{point.name}</p>
-              {point.landmark && (
-                <p className="mt-1 text-xs text-slate-400">{point.landmark}</p>
-              )}
-            </div>
-          </motion.div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function AmenityIcon({ type }) {
-  const icons = {
-    wifi: <Wifi size={14} />,
-    plug: <BatteryCharging size={14} />,
-    water: <Coffee size={14} />,
-    tv: <Tv size={14} />,
-  };
-  return <div className="rounded-lg bg-slate-50 p-1.5 text-slate-400 transition-colors hover:text-blue-600">{icons[type]}</div>;
 }
 
 function FilterCheckbox({ label, checked, onChange }) {
   return (
-    <label className="group mb-3 flex cursor-pointer items-center gap-3">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-600" />
-      <span className="text-xs font-bold text-slate-600 transition-colors group-hover:text-blue-600">{label}</span>
+    <label className="flex items-center gap-3 cursor-pointer group">
+      <div className={`w-5 h-5 rounded-lg border-2 transition-all flex items-center justify-center ${checked ? "bg-blue-600 border-blue-600 shadow-md shadow-blue-100" : "border-slate-200 group-hover:border-blue-400"}`}>
+        {checked && <div className="w-1 h-2.5 border-r-2 border-b-2 border-white rotate-45 mb-0.5" />}
+      </div>
+      <input type="checkbox" className="hidden" checked={checked} onChange={e => onChange(e.target.checked)} />
+      <span className={`text-[11px] font-black uppercase tracking-wider ${checked ? "text-slate-900" : "text-slate-400 group-hover:text-slate-600"}`}>{label}</span>
     </label>
   );
 }
 
-function PolicyItem({ title, description }) {
+function PassengerInput({ icon, placeholder, value, onChange, type="text" }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4">
-      <p className="mb-1 text-sm font-black text-slate-900">{title}</p>
-      <p className="text-sm text-slate-500">{description}</p>
+    <div className="relative group bg-white border border-slate-200 rounded-2xl focus-within:border-blue-500 transition-all">
+      <div className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 group-focus-within:text-blue-500">{icon}</div>
+      <input 
+        type={type} placeholder={placeholder} value={value} onChange={e => onChange(e.target.value)}
+        className="w-full bg-transparent p-4 pl-12 rounded-2xl text-sm font-bold text-slate-900 outline-none"
+      />
+    </div>
+  );
+}
+
+function PointSelector({ label, points, value, onChange }) {
+  return (
+    <div className="space-y-1.5">
+      <p className="text-[9px] font-black text-slate-400 uppercase tracking-[0.2em] ml-1">{label}</p>
+      <select 
+        className="w-full bg-white border border-slate-200 p-4 rounded-2xl text-xs font-bold text-slate-900 outline-none cursor-pointer hover:border-blue-500 transition-colors"
+        value={value?.id}
+        onChange={e => onChange(points.find(p => p.id === Number(e.target.value)))}
+      >
+        {points?.map(p => <option key={p.id} value={p.id}>{p.time} - {p.name}</option>)}
+      </select>
     </div>
   );
 }

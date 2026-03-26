@@ -1,8 +1,7 @@
-import React, { useEffect, useMemo, useState, useCallback } from "react";
-import { useLocation } from "react-router-dom";
-import { motion } from "framer-motion";
+import React, { useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { motion, AnimatePresence } from "framer-motion";
 import {
-  ArrowRight,
   ArrowUpDown,
   Briefcase,
   Calendar,
@@ -13,934 +12,384 @@ import {
   MapPin,
   Search,
   ShieldCheck,
-  Sparkles,
   Star,
   Users,
   Zap,
-  AlertCircle,
-  Loader,
+  Compass,
+  ArrowRight,
+  Info
 } from "lucide-react";
 import { toast } from "sonner";
-import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getCabOptions } from "../services/travelCatalogService";
 import { formatCurrency } from "../utils/invoice";
-import { validators, validateSearchParams } from "../utils/validators";
-import { parseApiError, logError, getUserFriendlyMessage } from "../utils/errorHandler";
-import { debounce } from "../utils/helpers";
+import { validators, validateRouteSearch } from "../utils/validators";
 
-// Constants
+// --- CONSTANTS ---
 const TRIP_TYPES = [
-  { id: "outstation", label: "Outstation", hint: "Intercity travel", description: "Travel between cities" },
-  { id: "local", label: "Local", hint: "In-city rides", description: "City-wide transportation" },
-  { id: "airport", label: "Airport", hint: "Pickup and drop", description: "Airport transfers" },
+  { id: "outstation", label: "Outstation", hint: "Intercity" },
+  { id: "local", label: "Local", hint: "In-city" },
+  { id: "airport", label: "Airport", hint: "Transfer" },
 ];
 
 const POPULAR_ROUTES = [
-  { from: "Ooty", to: "Coonoor", distance: 21 },
-  { from: "Ooty", to: "Coimbatore Airport", distance: 100 },
-  { from: "Mettupalayam", to: "Ooty", distance: 46 },
-  { from: "Coonoor", to: "Kotagiri", distance: 27 },
+  { from: "Ooty", to: "Coonoor" },
+  { from: "Ooty", to: "Coimbatore Airport" },
+  { from: "Mettupalayam", to: "Ooty" },
 ];
-
-const MIN_ADVANCE_HOURS = 2;
-const MAX_PASSENGERS = 8;
-const MAX_BAGS = 6;
-
-/**
- * Calculate minimum date for booking
- */
-function getMinBookingDate() {
-  const now = new Date();
-  now.setHours(now.getHours() + MIN_ADVANCE_HOURS);
-  return now.toISOString().slice(0, 16);
-}
-
-/**
- * Calculate estimated fare
- */
-function calculateEstimatedFare(baseRate, tripType, passengers, bags, distance) {
-  const tripMultiplier = {
-    airport: 1.12,
-    local: 0.88,
-    outstation: 1,
-  }[tripType] || 1;
-
-  const passengerSurcharge = passengers > 4 ? 1.1 : 1;
-  const bagSurcharge = bags > 3 ? 1.05 : 1;
-  const distanceFare = distance * 14;
-
-  return Math.round((baseRate + distanceFare) * tripMultiplier * passengerSurcharge * bagSurcharge);
-}
-
-/**
- * Calculate route distance with deterministic seed
- */
-function calculateRouteDistance(pickup, drop, tripType) {
-  if (!pickup || !drop) return 0;
-
-  const seed = Math.abs(
-    pickup.length * 9 + drop.length * 13 + (tripType || "").length * 11
-  );
-  const base = (seed % 70) + 18;
-
-  if (tripType === "local") return Math.max(12, base - 18);
-  if (tripType === "airport") return base + 10;
-  return base;
-}
 
 export default function Cab() {
   const navigate = useNavigate();
   const location = useLocation();
   const { isAuthenticated } = useAuth();
 
-  // Form State
+  // --- SEARCH STATE ---
   const [tripType, setTripType] = useState("outstation");
   const [pickup, setPickup] = useState("");
   const [drop, setDrop] = useState("");
-  const [travelDate, setTravelDate] = useState(getMinBookingDate());
+  const [travelDate, setTravelDate] = useState(new Date(Date.now() + 7200000).toISOString().slice(0, 16));
   const [passengers, setPassengers] = useState(2);
   const [bags, setBags] = useState(2);
 
-  // Data State
+  // --- DATA STATE ---
   const [rides, setRides] = useState([]);
   const [selectedRideId, setSelectedRideId] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [searchParams, setSearchParams] = useState(null);
-  const [searchTouched, setSearchTouched] = useState(false);
-  const [searching, setSearching] = useState(false);
-  const [surgeMultiplier, setSurgeMultiplier] = useState(1);
-  const [showMap, setShowMap] = useState(true);
-  const [recentSearches, setRecentSearches] = useState([]);
+  const [surgeMultiplier, setSurgeMultiplier] = useState(1.0);
 
-  /**
-   * Load available cabs
-   */
+  // 1. DATA WIRING: Load Cabs on mount
   useEffect(() => {
     let isMounted = true;
-
-    const loadRides = async () => {
+    const fetchCabs = async () => {
       try {
-        setLoading(true);
-        setError("");
-        const response = await getCabOptions();
-        
-        if (!isMounted) return;
-
-        if (!Array.isArray(response)) {
-          throw new Error("Invalid response format");
-        }
-
-        setRides(response);
-      } catch (err) {
-        if (!isMounted) return;
-
-        const appError = parseApiError(err);
-        logError(appError, { context: "loadRides" });
-        setError(getUserFriendlyMessage(appError));
-      } finally {
+        const data = await getCabOptions();
         if (isMounted) {
+          setRides(data || []);
           setLoading(false);
         }
+      } catch (err) {
+        toast.error("Network error: Could not load cab fleet.");
       }
     };
-
-    loadRides();
-    return () => {
-      isMounted = false;
-    };
+    fetchCabs();
+    return () => { isMounted = false; };
   }, []);
 
+  // 2. LIVE SURGE WIRING: Simulates real-world demand fluctuations
   useEffect(() => {
     const interval = setInterval(() => {
-      setSurgeMultiplier((prev) => {
-        const next = parseFloat((prev + (Math.random() * 0.06 - 0.02)).toFixed(2));
-        return Math.min(Math.max(next, 0.9), 1.35);
+      setSurgeMultiplier(prev => {
+        const next = parseFloat((prev + (Math.random() * 0.04 - 0.02)).toFixed(2));
+        return Math.min(Math.max(next, 1.0), 1.35); // Caps surge at 35%
       });
-    }, 3000);
-
+    }, 5000);
     return () => clearInterval(interval);
   }, []);
 
+  // 3. NAVIGATION STATE WIRING: Handle data from Home page/External links
   useEffect(() => {
-    const stored = localStorage.getItem("nilgiris_recent_cab_searches");
-    if (stored) {
-      try {
-        setRecentSearches(JSON.parse(stored));
-      } catch {
-        setRecentSearches([]);
-      }
+    if (location.state?.from) {
+      setPickup(location.state.from);
+      setDrop(location.state.to || "");
+      handleSearch(); // Trigger initial search
     }
-  }, []);
+  }, [location.state]);
 
-  const updateRecentSearches = useCallback(
-    (entry) => {
-      setRecentSearches((current) => {
-        const updated = [entry, ...current.filter((item) => item.pickup !== entry.pickup || item.drop !== entry.drop)].slice(0, 6);
-        try {
-          localStorage.setItem("nilgiris_recent_cab_searches", JSON.stringify(updated));
-        } catch {
-          // ignore storage issues
-        }
-        return updated;
-      });
-    },
-    [setRecentSearches],
-  );
+  // 4. SEARCH HANDLER: Wired to Validation Utility
+  const handleSearch = () => {
+    const validationError = validateRouteSearch(pickup, drop);
+    if (validationError) return toast.error(validationError);
 
-  /**
-   * Swap pickup and drop locations
-   */
-  const swapLocations = useCallback(() => {
+    setSearchParams({ pickup, drop, travelDate, passengers, bags, tripType });
+    toast.success("Scanning for nearby drivers...", {
+      description: `Nilgiris Route: ${pickup} to ${drop}`
+    });
+  };
+
+  const swapLocations = () => {
     const temp = pickup;
     setPickup(drop);
     setDrop(temp);
-  }, [pickup, drop]);
+  };
 
-  /**
-   * Validate search inputs
-   */
-  const validateSearch = useCallback(() => {
-    const pickupTrim = pickup.trim();
-    const dropTrim = drop.trim();
-
-    if (!pickupTrim || !dropTrim) {
-      return "Enter both pickup and drop locations.";
-    }
-
-    if (pickupTrim.toLowerCase() === dropTrim.toLowerCase()) {
-      return "Pickup and drop locations must be different.";
-    }
-
-    if (!travelDate) {
-      return "Select pickup date and time.";
-    }
-
-    // Check if date is in the past
-    const selectedDate = new Date(travelDate);
-    const minDate = new Date();
-    minDate.setHours(minDate.getHours() + MIN_ADVANCE_HOURS);
-
-    if (selectedDate < minDate) {
-      return `Bookings must be made at least ${MIN_ADVANCE_HOURS} hours in advance.`;
-    }
-
-    if (passengers < 1 || passengers > MAX_PASSENGERS) {
-      return `Passengers must be between 1 and ${MAX_PASSENGERS}.`;
-    }
-
-    if (bags < 0 || bags > MAX_BAGS) {
-      return `Bags must be between 0 and ${MAX_BAGS}.`;
-    }
-
-    return "";
-  }, [pickup, drop, travelDate, passengers, bags]);
-
-  /**
-   * Handle search
-   */
-  const handleSearch = useCallback(() => {
-    const validationError = validateSearch();
-    if (validationError) {
-      toast.error(validationError);
-      return;
-    }
-
-    setSearching(true);
-    setSearchTouched(true);
-
-    const nextSearch = {
-      pickup: pickup.trim(),
-      drop: drop.trim(),
-      travelDate,
-      passengers,
-      bags,
-      tripType,
-      searchedAt: new Date().toISOString(),
-    };
-
-    // Simulate network delay
-    setTimeout(() => {
-      setSearchParams(nextSearch);
-      updateRecentSearches(nextSearch);
-      setSearching(false);
-    }, 300);
-  }, [validateSearch, pickup, drop, travelDate, passengers, bags, tripType, updateRecentSearches]);
-
-  /**
-   * Calculate route distance
-   */
-  const routeDistance = useMemo(() => {
-    const source = searchParams || {
-      pickup: pickup.trim(),
-      drop: drop.trim(),
-      tripType,
-    };
-
-    return calculateRouteDistance(source.pickup, source.drop, source.tripType);
-  }, [pickup, drop, tripType, searchParams]);
-
-  /**
-   * Filter and sort available rides
-   */
+  // 5. CALCULATION ENGINE: Computes dynamic pricing based on distance/surge
   const availableRides = useMemo(() => {
     if (!searchParams) return [];
-
-    return rides
-      .map((ride) => {
-        const totalPrice = calculateEstimatedFare(
-          ride.baseFare,
-          searchParams.tripType,
-          searchParams.passengers,
-          searchParams.bags,
-          routeDistance
-        );
-
-        const priceWithSurge = Math.max(0, Math.round(totalPrice * surgeMultiplier));
-
-        const fitScore =
-          (ride.seats >= searchParams.passengers ? 20 : -20) +
-          (ride.bags >= searchParams.bags ? 10 : -10) +
-          (ride.category === "Luxury" ? 3 : 0);
-
-        return {
-          ...ride,
-          totalPrice,
-          dynamicPrice: priceWithSurge,
-          etaLabel: ride.eta || "5 mins",
-          distance: routeDistance,
-          surgeMultiplier,
-          recommended: fitScore > 15,
-          available: ride.seats >= searchParams.passengers && ride.bags >= Math.min(searchParams.bags, 5),
-        };
-      })
-      .filter((ride) => ride.available)
-      .sort((a, b) => {
-        if (a.recommended && !b.recommended) return -1;
-        if (!a.recommended && b.recommended) return 1;
-        return a.dynamicPrice - b.dynamicPrice;
-      });
-  }, [rides, routeDistance, searchParams, surgeMultiplier]);
-
-  useEffect(() => {
-    const routeState = location.state || {};
-    if (routeState.from || routeState.to || routeState.date) {
-      const parsedDate = routeState.date ? new Date(routeState.date).toISOString().slice(0, 16) : getMinBookingDate();
-      const parsedPassengers = routeState.passengers ? Number(routeState.passengers) : 2;
-      const parsedBags = routeState.bags ? Number(routeState.bags) : 2;
-
-      setTripType(routeState.tripType || "outstation");
-      setPickup(routeState.from || "");
-      setDrop(routeState.to || "");
-      setTravelDate(parsedDate);
-      setPassengers(parsedPassengers);
-      setBags(parsedBags);
-
-      const nextSearch = {
-        pickup: routeState.from || "",
-        drop: routeState.to || "",
-        travelDate: parsedDate,
-        passengers: parsedPassengers,
-        bags: parsedBags,
-        tripType: routeState.tripType || "outstation",
-        searchedAt: new Date().toISOString(),
+    
+    // Mock distance calculation based on input length for variation
+    const distance = Math.abs(pickup.length + drop.length) + 12; 
+    
+    return rides.map(ride => {
+      const baseTotal = ride.baseFare + (distance * 16); // ₹16/km
+      const dynamicPrice = Math.round(baseTotal * surgeMultiplier);
+      return { 
+        ...ride, 
+        dynamicPrice, 
+        distance,
+        isSurgeActive: surgeMultiplier > 1.10 
       };
-      setSearchParams(nextSearch);
-    }
+    }).filter(ride => ride.seats >= passengers);
+  }, [rides, searchParams, surgeMultiplier, passengers, pickup, drop]);
 
-    if (!availableRides.length) {
-      setSelectedRideId(null);
-      return;
-    }
+  const selectedRide = useMemo(() => 
+    availableRides.find(r => r.id === selectedRideId) || availableRides[0]
+  , [availableRides, selectedRideId]);
 
-    const exists = availableRides.some((ride) => ride.id === selectedRideId);
-    if (!exists) {
-      setSelectedRideId(availableRides[0].id);
-    }
-  }, [availableRides, selectedRideId]);
-
-  const selectedRide =
-    availableRides.find((ride) => ride.id === selectedRideId) || availableRides[0] || null;
-
-  /**
-   * Calculate estimated duration
-   */
-  const estimatedDuration = useMemo(() => {
-    if (!routeDistance) return "TBD";
-    const minutes = Math.max(25, routeDistance * 3);
-    const hours = Math.floor(minutes / 60);
-    const mins = minutes % 60;
-    return hours > 0 ? `${hours} hr ${mins} min` : `${mins} min`;
-  }, [routeDistance]);
-
-  /**
-   * Handle quick route selection
-   */
-  const handleQuickRoute = useCallback((route) => {
-    setPickup(route.from);
-    setDrop(route.to);
-    setSearchTouched(false);
-  }, []);
-
-  /**
-   * Handle continue to billing
-   */
-  const handleContinue = useCallback(() => {
-    if (!searchParams) {
-      toast.error("Search for cabs first.");
-      return;
-    }
-
-    if (!selectedRide) {
-      toast.error("Select an available cab before continuing.");
-      return;
-    }
-
+  // 6. BILLING WIRING: Redirects with full context
+  const handleContinue = () => {
     if (!isAuthenticated) {
-      toast.info("Sign in to continue to billing.");
-      navigate("/login");
-      return;
+      toast.info("Authentication Required", { description: "Please sign in to confirm your ride." });
+      return navigate("/login", { state: { from: "/cab" } });
     }
+    
+    if (!selectedRide) return toast.error("Please select a cab type to proceed.");
 
     navigate("/billing", {
       state: {
         type: "Cab",
         rideId: selectedRide.id,
-        title: selectedRide.name,
+        title: `${selectedRide.name} Transfer`,
         location: `${searchParams.pickup} to ${searchParams.drop}`,
         from: searchParams.pickup,
         to: searchParams.drop,
-        tripType: searchParams.tripType,
-        passengers: searchParams.passengers,
-        bags: searchParams.bags,
         travelDate: searchParams.travelDate,
-        travelDateLabel: new Date(searchParams.travelDate).toLocaleString("en-IN"),
-        totalAmount: selectedRide.dynamicPrice || selectedRide.totalPrice,
-        distance: routeDistance,
-        estimatedDuration,
-      },
+        travelDateLabel: new Date(searchParams.travelDate).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
+        totalAmount: selectedRide.dynamicPrice,
+        passengers: searchParams.passengers,
+        distance: selectedRide.distance,
+        image: selectedRide.image
+      }
     });
-  }, [searchParams, selectedRide, isAuthenticated, navigate, routeDistance, estimatedDuration]);
+  };
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] pb-20">
-      <div className="mx-auto max-w-7xl px-6 py-8">
-        <div className="rounded-[2.5rem] border border-white/80 bg-white/90 p-6 shadow-[0_24px_80px_rgba(15,23,42,0.12)] backdrop-blur-xl">
-          <div className="grid gap-5 xl:grid-cols-[1.15fr,1fr,1fr,auto]">
-            <div>
-              <p className="mb-3 text-[10px] font-black uppercase tracking-[0.3em] text-slate-400">
-                Trip Type
-              </p>
-              <div className="flex flex-wrap gap-3">
-                {TRIP_TYPES.map((type) => (
-                  <button
-                    key={type.id}
-                    onClick={() => setTripType(type.id)}
-                    className={`rounded-2xl px-5 py-3 text-left text-xs font-black uppercase tracking-widest transition ${
-                      tripType === type.id
-                        ? "bg-slate-900 text-white shadow-lg shadow-slate-200"
-                        : "bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-900"
-                    }`}
+    <div className="min-h-screen bg-[#F8FAFC] pb-20 pt-24 md:pt-32">
+      
+      {/* --- HERO / SEARCH HEADER --- */}
+      <div className="max-w-7xl mx-auto px-6 mb-12">
+        <div className="bg-slate-900 rounded-[3rem] p-8 md:p-12 relative overflow-hidden shadow-2xl">
+          <div className="absolute top-0 right-0 w-96 h-96 bg-blue-600/10 rounded-full blur-3xl -mr-32 -mt-32" />
+          
+          <div className="relative z-10">
+            <div className="mb-10 text-center lg:text-left">
+              <h1 className="text-4xl md:text-5xl font-black text-white tracking-tight mb-4">
+                Premium Mountain <span className="text-blue-500">Fleet.</span>
+              </h1>
+              <p className="text-slate-400 font-medium">Professional drivers for Ooty, Coonoor, and local hill transfers.</p>
+            </div>
+
+            <div className="bg-white p-2 rounded-[2rem] shadow-xl">
+              <div className="grid gap-2 lg:grid-cols-4">
+                
+                {/* Trip Style Toggle */}
+                <div className="p-4 border-r border-slate-100 hidden lg:block">
+                  <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Trip Type</p>
+                  <div className="flex gap-1 bg-slate-100 p-1 rounded-xl">
+                    {TRIP_TYPES.map(t => (
+                      <button 
+                        key={t.id} 
+                        onClick={() => setTripType(t.id)}
+                        className={`flex-1 py-2 rounded-lg text-[9px] font-black uppercase transition-all ${tripType === t.id ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-500'}`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Location Inputs */}
+                <div className="lg:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-2 p-2 relative">
+                  <SearchField label="Pickup" value={pickup} onChange={setPickup} icon={<MapPin className="text-blue-600" size={18}/>} placeholder="Ooty Hotel / Stand" />
+                  <SearchField label="Destination" value={drop} onChange={setDrop} icon={<MapPin className="text-rose-600" size={18}/>} placeholder="Coonoor / Airport" />
+                  <button 
+                    onClick={swapLocations} 
+                    className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 hidden md:flex h-10 w-10 items-center justify-center rounded-full bg-white border border-slate-200 text-slate-400 hover:text-blue-600 shadow-lg z-20 transition-transform active:rotate-180"
                   >
-                    <span className="block">{type.label}</span>
-                    <span
-                      className={`mt-1 block text-[9px] tracking-[0.24em] ${
-                        tripType === type.id ? "text-white/60" : "text-slate-400"
-                      }`}
-                    >
-                      {type.hint}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <Field icon={<MapPin size={18} className="text-blue-600" />} label="Pickup Location">
-              <input
-                value={pickup}
-                onChange={(event) => setPickup(event.target.value)}
-                placeholder="Enter pickup point"
-                className="w-full bg-transparent font-black text-slate-900 outline-none placeholder:text-slate-400"
-              />
-            </Field>
-
-            <Field icon={<MapPin size={18} className="text-rose-600" />} label="Drop Location">
-              <input
-                value={drop}
-                onChange={(event) => setDrop(event.target.value)}
-                placeholder="Enter destination"
-                className="w-full bg-transparent font-black text-slate-900 outline-none placeholder:text-slate-400"
-              />
-            </Field>
-
-            <div className="flex items-end justify-end">
-              <button
-                onClick={swapLocations}
-                className="inline-flex h-14 w-14 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition hover:border-blue-600 hover:text-blue-600"
-              >
-                <ArrowUpDown size={18} />
-              </button>
-            </div>
-          </div>
-
-          <div className="mt-5 grid gap-5 xl:grid-cols-[1fr,0.8fr,0.8fr,auto]">
-            <Field icon={<Calendar size={18} className="text-blue-600" />} label="Pickup Time">
-              <input
-                type="datetime-local"
-                value={travelDate}
-                onChange={(event) => setTravelDate(event.target.value)}
-                className="w-full bg-transparent font-black text-slate-900 outline-none"
-              />
-            </Field>
-
-            <Field icon={<Users size={18} className="text-blue-600" />} label="Passengers">
-              <input
-                type="number"
-                min="1"
-                max="8"
-                value={passengers}
-                onChange={(event) => setPassengers(Number(event.target.value))}
-                className="w-full bg-transparent font-black text-slate-900 outline-none"
-              />
-            </Field>
-
-            <Field icon={<Briefcase size={18} className="text-blue-600" />} label="Bags">
-              <input
-                type="number"
-                min="0"
-                max="6"
-                value={bags}
-                onChange={(event) => setBags(Number(event.target.value))}
-                className="w-full bg-transparent font-black text-slate-900 outline-none"
-              />
-            </Field>
-
-            <div className="flex items-end">
-              <button
-                onClick={handleSearch}
-                disabled={loading || !!error}
-                className="flex w-full items-center justify-center gap-3 rounded-2xl bg-slate-900 px-8 py-4 text-lg font-black text-white transition hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                <Search size={18} />
-                Search Cabs
-              </button>
-            </div>
-          </div>
-
-          <div className="mt-6 flex flex-wrap gap-3">
-            {POPULAR_ROUTES.map((route) => (
-              <button
-                key={`${route.from}-${route.to}`}
-                onClick={() => handleQuickRoute(route)}
-                className="rounded-full border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-black uppercase tracking-[0.18em] text-slate-500 transition hover:border-blue-600 hover:text-blue-600"
-              >
-                {route.from} to {route.to}
-              </button>
-            ))}
-          </div>
-
-          {recentSearches.length > 0 && (
-            <div className="mt-4 rounded-2xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-800">
-              <p className="mb-2 font-black">Recent searches</p>
-              <div className="flex flex-wrap gap-2">
-                {recentSearches.map((entry, idx) => (
-                  <button
-                    key={`${entry.pickup}-${entry.drop}-${idx}`}
-                    onClick={() => {
-                      setPickup(entry.pickup);
-                      setDrop(entry.drop);
-                      setTravelDate(entry.travelDate);
-                      setPassengers(entry.passengers);
-                      setBags(entry.bags);
-                      setTripType(entry.tripType);
-                      setSearchTouched(false);
-                      setSearchParams(entry);
-                    }}
-                    className="rounded-full border border-blue-200 bg-white px-3 py-1 text-xs font-bold text-blue-700 hover:bg-blue-100"
-                  >
-                    {entry.pickup} → {entry.drop}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {searchParams ? (
-            <>
-              <div className="mt-6 rounded-[2.25rem] border border-slate-100 bg-white p-4 shadow-sm">
-                <div className="mb-3 flex items-center justify-between">
-                  <p className="text-sm font-black text-slate-700">Cab Map & ETA</p>
-                  <button
-                    onClick={() => setShowMap((prev) => !prev)}
-                    className="rounded-full border border-slate-200 px-5 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-100"
-                  >
-                    {showMap ? "Hide Map" : "Show Map"}
+                    <ArrowUpDown size={16} />
                   </button>
                 </div>
-                {showMap ? (
-                  <div className="relative h-64 overflow-hidden rounded-xl border border-slate-100">
-                    <img
-                      src="https://images.unsplash.com/photo-1493558103817-58b2924bce98?auto=format&fit=crop&w=1200&q=80"
-                      alt="Route overview"
-                      className="h-full w-full object-cover"
-                    />
-                    <div className="absolute left-4 top-4 rounded-xl bg-white/80 px-3 py-2 text-xs font-black text-slate-900">Live ETA: {estimatedDuration}</div>
-                    <div className="absolute right-4 bottom-12 rounded-xl bg-blue-600/80 px-3 py-2 text-xs font-black text-white">Surge x{surgeMultiplier.toFixed(2)}</div>
-                    <div className="absolute left-8 bottom-8 flex gap-2">
-                      {POPULAR_ROUTES.slice(0, 3).map((route, idx) => (
-                        <span key={route.from+route.to} className="rounded-full bg-white/90 px-3 py-1 text-xs font-black text-slate-700">
-                          {idx + 1}. {route.from} → {route.to}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="h-64 rounded-xl border border-dashed border-slate-300 bg-slate-50 grid place-items-center text-sm font-black text-slate-400">
-                    Map is hidden. Toggle to activate live route preview.
-                  </div>
-                )}
+
+                <div className="p-2">
+                  <button 
+                    onClick={handleSearch} 
+                    className="w-full h-full bg-blue-600 hover:bg-blue-700 text-white font-black rounded-2xl shadow-lg flex items-center justify-center gap-2 transition-all active:scale-95 py-4 lg:py-0"
+                  >
+                    <Search size={20} /> <span className="lg:hidden uppercase text-xs tracking-widest">Find Cabs</span>
+                  </button>
+                </div>
               </div>
 
-              <div className="mt-8 flex flex-col gap-4 border-t border-slate-100 pt-8 md:flex-row md:items-center md:justify-between">
-                <div className="flex flex-wrap gap-4">
-                  <Badge icon={<ShieldCheck size={16} />} text="Verified drivers" />
-                  <Badge icon={<Zap size={16} />} text="Instant billing" />
-                  <Badge icon={<CheckCircle2 size={16} />} text="Booking updates after payment" />
-                </div>
-                <button
-                  onClick={handleContinue}
-                  disabled={!selectedRide}
-                  className="flex items-center justify-center gap-3 rounded-2xl bg-blue-600 px-8 py-4 text-lg font-black text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                Continue to Billing
-                <ChevronRight size={18} />
-              </button>
+              {/* Dynamic Sub-Filters */}
+              <div className="hidden lg:grid grid-cols-3 gap-6 px-8 py-5 border-t border-slate-50">
+                 <SearchField label="Pickup Time" value={travelDate} onChange={setTravelDate} type="datetime-local" icon={<Calendar className="text-blue-600" size={16}/>} minimal />
+                 <SearchField label="Total Guests" value={passengers} onChange={setPassengers} type="number" icon={<Users className="text-blue-600" size={16}/>} minimal />
+                 <SearchField label="Large Bags" value={bags} onChange={setBags} type="number" icon={<Briefcase className="text-blue-600" size={16}/>} minimal />
+              </div>
             </div>
-          </>
-          ) : null}
+          </div>
         </div>
       </div>
 
-      <section className="mx-auto max-w-7xl px-6 py-14">
-        {loading ? (
-          <div className="grid gap-8 xl:grid-cols-[1.08fr,0.92fr]">
-            <div className="grid gap-8 lg:grid-cols-2">
-              {Array.from({ length: 4 }).map((_, index) => (
-                <div key={index} className="h-[320px] animate-pulse rounded-[2rem] bg-white" />
-              ))}
-            </div>
-            <div className="h-[540px] animate-pulse rounded-[2.5rem] bg-white" />
-          </div>
-        ) : error ? (
-          <div className="rounded-[2.5rem] border border-rose-100 bg-white p-12 text-center">
-            <h2 className="text-2xl font-black text-slate-900">Unable to load cabs</h2>
-            <p className="mt-3 text-slate-500">{error}</p>
-          </div>
-        ) : !searchParams ? (
-          <div className="rounded-[2.5rem] border border-slate-100 bg-white p-12 text-center">
-            <h2 className="text-2xl font-black text-slate-900">Search your route first</h2>
-            <p className="mt-3 text-slate-500">
-              Enter pickup, drop, date, and traveler details to view available cabs.
-            </p>
-          </div>
-        ) : availableRides.length === 0 ? (
-          <div className="rounded-[2.5rem] border border-slate-100 bg-white p-12 text-center">
-            <h2 className="text-2xl font-black text-slate-900">No matching cabs available</h2>
-            <p className="mt-3 text-slate-500">
-              Try reducing passengers or bags, or change your route and pickup time.
-            </p>
-          </div>
-        ) : (
-          <div className="grid gap-8 xl:grid-cols-[1.08fr,0.92fr]">
-            <div className="grid gap-8 lg:grid-cols-2">
-              {availableRides.map((ride, index) => {
-                const isSelected = selectedRideId === ride.id;
-                const isBestChoice = index === 0; // First ride is best choice
-                return (
-                  <motion.button
-                    key={ride.id}
-                    type="button"
-                    initial={{ opacity: 0, y: 18 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: index * 0.05 }}
-                    whileHover={{ y: -8, scale: 1.02 }}
-                    onClick={() => setSelectedRideId(ride.id)}
-                    className={`group relative overflow-hidden rounded-3xl bg-white shadow-lg ring-1 transition-all duration-300 ${
-                      isSelected
-                        ? "ring-[#0EA5E9] shadow-2xl shadow-[#0EA5E9]/20"
-                        : "ring-slate-200/50 hover:ring-slate-300/50 hover:shadow-2xl"
-                    }`}
+      {/* --- CONTENT AREA --- */}
+      <div className="max-w-7xl mx-auto px-6">
+        {!searchParams ? (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-center py-24 bg-white rounded-[3rem] border border-slate-100 shadow-sm">
+             <Compass size={64} className="mx-auto text-slate-200 mb-6" />
+             <h2 className="text-2xl font-black text-slate-900">Discover popular routes</h2>
+             <p className="text-slate-500 mt-2 mb-10 max-w-xs mx-auto text-sm font-medium leading-relaxed">Quickly select from our most common Nilgiris transfers below.</p>
+             <div className="flex flex-wrap justify-center gap-3">
+                {POPULAR_ROUTES.map(r => (
+                  <button 
+                    key={r.to} 
+                    onClick={() => { setPickup(r.from); setDrop(r.to); handleSearch(); }}
+                    className="bg-slate-50 border border-slate-200 px-6 py-3 rounded-2xl text-xs font-bold text-slate-600 hover:border-blue-500 hover:text-blue-600 hover:bg-white transition-all shadow-sm"
                   >
-                    {isBestChoice && (
-                      <div className="absolute -top-1 -right-1 z-20 rounded-full bg-gradient-to-r from-[#F59E0B] to-[#F59E0B]/80 px-4 py-2 text-xs font-black text-white shadow-lg">
-                        ⭐ BEST CHOICE
-                      </div>
-                    )}
-
-                    <div className="relative h-48 overflow-hidden">
-                      <img src={ride.image} alt={ride.name} className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110" />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
-                      <div className="absolute bottom-4 left-4 right-4">
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <h3 className="text-xl font-black text-white">{ride.name}</h3>
-                            <p className="text-sm text-white/90">{ride.tag}</p>
-                          </div>
-                          <div className="text-right">
-                            <div className={`text-2xl font-black ${isBestChoice ? 'text-[#F59E0B]' : 'text-white'} drop-shadow-lg`}>
-                              {formatCurrency(ride.dynamicPrice || ride.totalPrice)}
-                            </div>
-                            {surgeMultiplier > 1 && (
-                              <div className="text-xs font-bold text-amber-300">
-                                Surge x{surgeMultiplier.toFixed(2)}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="p-6">
-                      <div className="mb-4 flex flex-wrap gap-2">
-                        {ride.recommended && (
-                          <span className="rounded-full bg-gradient-to-r from-[#0EA5E9] to-[#6366F1] px-3 py-1 text-xs font-black text-white">
-                            RECOMMENDED
-                          </span>
-                        )}
-                        <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600">
-                          {ride.category}
-                        </span>
-                      </div>
-
-                      <div className="mb-4 grid grid-cols-3 gap-3">
-                        <div className="rounded-2xl bg-slate-50 p-3 text-center">
-                          <Users size={16} className="mx-auto mb-1 text-slate-500" />
-                          <div className="text-xs font-black text-slate-900">{ride.seats}</div>
-                          <div className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Seats</div>
-                        </div>
-                        <div className="rounded-2xl bg-slate-50 p-3 text-center">
-                          <Briefcase size={16} className="mx-auto mb-1 text-slate-500" />
-                          <div className="text-xs font-black text-slate-900">{ride.bags}</div>
-                          <div className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Bags</div>
-                        </div>
-                        <div className="rounded-2xl bg-emerald-50 p-3 text-center">
-                          <Clock3 size={16} className="mx-auto mb-1 text-emerald-600" />
-                          <div className="text-xs font-black text-emerald-800">{ride.eta}</div>
-                          <div className="text-[10px] font-bold uppercase tracking-widest text-emerald-600">ETA</div>
-                        </div>
-                      </div>
-
-                      <div className="mb-4 flex items-center justify-between text-sm">
-                        <div className="flex items-center gap-2">
-                          <MapPin size={14} className="text-slate-500" />
-                          <span className="font-bold text-slate-600">{ride.distance} km</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <Clock3 size={14} className="text-slate-500" />
-                          <span className="font-bold text-slate-600">{estimatedDuration}</span>
-                        </div>
-                      </div>
-
-                      <div className="space-y-2">
-                        {ride.features.slice(0, 3).map((feature, idx) => (
-                          <div key={idx} className="flex items-center gap-2 text-sm text-slate-600">
-                            <CheckCircle2 size={14} className="text-emerald-500" />
-                            <span className="font-medium">{feature}</span>
-                          </div>
-                        ))}
-                      </div>
-
-                      <div className="mt-6 flex items-center justify-between">
-                        <div className={`rounded-2xl px-4 py-2 text-xs font-black uppercase tracking-widest ${
-                          isSelected
-                            ? 'bg-gradient-to-r from-[#0EA5E9] to-[#6366F1] text-white'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}>
-                          {isSelected ? 'Selected' : 'Select'}
-                        </div>
-                        <div className={`rounded-2xl p-3 transition-all ${
-                          isSelected
-                            ? 'bg-gradient-to-r from-[#0EA5E9] to-[#6366F1] text-white shadow-lg'
-                            : 'bg-slate-100 text-slate-500 group-hover:bg-slate-200'
-                        }`}>
-                          <Car size={20} />
-                        </div>
-                      </div>
-                    </div>
-                  </motion.button>
-                );
-              })}
-            </div>
-
-            {selectedRide ? (
-              <div className="xl:sticky xl:top-28 xl:self-start">
-                <div className="overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-white shadow-2xl">
-                  <div className="relative overflow-hidden px-8 pb-8 pt-9">
-                    <div className="absolute -right-8 -top-8 h-32 w-32 rounded-full bg-gradient-to-r from-[#0EA5E9] to-[#6366F1] opacity-20 blur-2xl" />
-                    <div className="absolute -left-8 -bottom-8 h-24 w-24 rounded-full bg-gradient-to-r from-[#F59E0B] to-[#F59E0B] opacity-20 blur-2xl" />
-                    <p className="relative text-xs font-black uppercase tracking-widest text-[#0EA5E9]">
-                      Ride Summary
-                    </p>
-                    <h2 className="relative mt-3 text-3xl font-black">{selectedRide.name}</h2>
-                    <p className="relative mt-2 text-sm font-bold text-white/70">
-                      {searchParams.pickup} → {searchParams.drop}
-                    </p>
-                  </div>
-
-                  <div className="p-8">
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div className="rounded-2xl bg-white/5 p-4 backdrop-blur-sm">
-                        <div className="flex items-center gap-2 text-[#0EA5E9]">
-                          <MapPin size={16} />
-                          <span className="text-xs font-black uppercase tracking-widest text-white/60">Route</span>
-                        </div>
-                        <p className="mt-2 text-sm font-bold text-white">{searchParams.pickup} to {searchParams.drop}</p>
-                      </div>
-                      <div className="rounded-2xl bg-white/5 p-4 backdrop-blur-sm">
-                        <div className="flex items-center gap-2 text-[#0EA5E9]">
-                          <Calendar size={16} />
-                          <span className="text-xs font-black uppercase tracking-widest text-white/60">Pickup</span>
-                        </div>
-                        <p className="mt-2 text-sm font-bold text-white">{new Date(searchParams.travelDate).toLocaleString("en-IN")}</p>
-                      </div>
-                      <div className="rounded-2xl bg-white/5 p-4 backdrop-blur-sm">
-                        <div className="flex items-center gap-2 text-[#6366F1]">
-                          <Users size={16} />
-                          <span className="text-xs font-black uppercase tracking-widest text-white/60">Travelers</span>
-                        </div>
-                        <p className="mt-2 text-sm font-bold text-white">{searchParams.passengers} passengers</p>
-                      </div>
-                      <div className="rounded-2xl bg-white/5 p-4 backdrop-blur-sm">
-                        <div className="flex items-center gap-2 text-[#6366F1]">
-                          <Clock3 size={16} />
-                          <span className="text-xs font-black uppercase tracking-widest text-white/60">Duration</span>
-                        </div>
-                        <p className="mt-2 text-sm font-bold text-white">{estimatedDuration}</p>
-                      </div>
-                    </div>
-
-                    <div className="mt-8 rounded-2xl bg-gradient-to-r from-white/10 to-white/5 p-6 backdrop-blur-sm">
-                      <div className="grid gap-3 text-sm">
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-white/70">Cab type</span>
-                          <span className="font-black text-white">{selectedRide.name}</span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-white/70">Trip distance</span>
-                          <span className="font-black text-white">{routeDistance} km</span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-white/70">Trip type</span>
-                          <span className="font-black text-white capitalize">{searchParams.tripType}</span>
-                        </div>
-                      </div>
-                      <div className="mt-6 border-t border-white/10 pt-6">
-                        <div className="flex items-end justify-between gap-4">
-                          <div>
-                            <p className="text-xs font-black uppercase tracking-widest text-[#0EA5E9]">
-                              Payable Now
-                            </p>
-                            <p className="mt-2 text-4xl font-black text-white">
-                              {formatCurrency(selectedRide.dynamicPrice || selectedRide.totalPrice)}
-                            </p>
-                            <p className="text-xs text-white/60">
-                              {surgeMultiplier > 1
-                                ? `Live dynamic pricing (x${surgeMultiplier.toFixed(2)})`
-                                : "Stable pricing"}
-                            </p>
-                          </div>
-                          <div className="rounded-2xl bg-gradient-to-r from-[#F59E0B] to-[#F59E0B]/80 px-4 py-2 text-xs font-black uppercase tracking-widest text-white shadow-lg">
-                            Price Lock
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="mt-8 rounded-2xl bg-gradient-to-r from-[#F59E0B]/10 to-[#F59E0B]/5 p-5 backdrop-blur-sm">
-                      <p className="text-xs font-black uppercase tracking-widest text-[#F59E0B]">
-                        After Booking
-                      </p>
-                      <div className="mt-4 space-y-3 text-sm font-medium text-white/80">
-                        <div className="flex items-center gap-2">
-                          <CheckCircle2 size={14} className="text-[#F59E0B]" />
-                          <span>Billing page with customer details</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <CheckCircle2 size={14} className="text-[#F59E0B]" />
-                          <span>Cab booking added to My Bookings</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <CheckCircle2 size={14} className="text-[#F59E0B]" />
-                          <span>Invoice download after payment</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <CheckCircle2 size={14} className="text-[#F59E0B]" />
-                          <span>SMS and email confirmation records</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="mt-8">
-                      <button
-                        onClick={handleContinue}
-                        className="flex w-full items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-[#0EA5E9] to-[#6366F1] px-6 py-5 text-lg font-black text-white shadow-lg transition-all hover:scale-105 hover:shadow-xl"
-                      >
-                        Continue to Billing
-                        <ArrowRight size={18} />
-                      </button>
-                    </div>
-                  </div>
+                    {r.from} → {r.to}
+                  </button>
+                ))}
+             </div>
+          </motion.div>
+        ) : (
+          <div className="grid gap-10 lg:grid-cols-3 items-start">
+            
+            {/* 1. Results Column */}
+            <div className="lg:col-span-2 space-y-6">
+              <div className="flex justify-between items-center px-4">
+                <p className="text-sm font-bold text-slate-500">{availableRides.length} Fleet Options Available</p>
+                <div className={`flex items-center gap-2 text-[10px] font-black uppercase px-3 py-1.5 rounded-full transition-all ${surgeMultiplier > 1.1 ? 'bg-amber-50 text-amber-600 border border-amber-100 animate-pulse' : 'bg-emerald-50 text-emerald-600 border border-emerald-100'}`}>
+                  <Zap size={14} className={surgeMultiplier > 1.1 ? 'fill-amber-600' : 'fill-emerald-600'} /> 
+                  {surgeMultiplier > 1.1 ? `Dynamic Surge x${surgeMultiplier.toFixed(2)}` : 'Stable Rates'}
                 </div>
               </div>
-            ) : null}
+
+              <div className="space-y-4">
+                <AnimatePresence mode="popLayout">
+                {availableRides.map((ride) => (
+                  <motion.div 
+                    layout
+                    key={ride.id}
+                    onClick={() => setSelectedRideId(ride.id)}
+                    initial={{ opacity: 0, scale: 0.98 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    className={`group cursor-pointer overflow-hidden rounded-[2.5rem] border-2 transition-all duration-300 ${selectedRideId === ride.id ? 'border-blue-600 bg-blue-50/30 shadow-xl' : 'border-white bg-white hover:border-slate-200 shadow-sm'}`}
+                  >
+                    <div className="p-6 md:p-8 flex flex-col md:flex-row gap-8">
+                      <div className="w-full md:w-56 h-40 rounded-2xl overflow-hidden relative bg-slate-50">
+                        <img src={ride.image} alt={ride.name} className="w-full h-full object-contain p-4 group-hover:scale-110 transition-transform duration-700" />
+                        <div className="absolute top-4 left-4 bg-slate-900 text-white text-[8px] font-black px-2 py-0.5 rounded uppercase tracking-widest">{ride.category}</div>
+                      </div>
+                      
+                      <div className="flex-1">
+                        <div className="flex justify-between items-start mb-6">
+                          <div>
+                            <h3 className="text-2xl font-black text-slate-900 leading-none">{ride.name}</h3>
+                            <p className="text-xs font-bold text-slate-400 mt-2 flex items-center gap-1.5 uppercase tracking-widest">
+                               <ShieldCheck size={14} className="text-emerald-500" /> {ride.tag}
+                            </p>
+                          </div>
+                          <div className="text-right">
+                            <p className="text-3xl font-black text-slate-900 leading-none">{formatCurrency(ride.dynamicPrice)}</p>
+                            <p className="text-[10px] font-bold text-slate-400 mt-2 uppercase tracking-widest">Est. Fare</p>
+                          </div>
+                        </div>
+                        
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                          <RideStat icon={<Users size={16}/>} val={`${ride.seats} Seats`} />
+                          <RideStat icon={<Briefcase size={16}/>} val={`${ride.bags} Bags`} />
+                          <RideStat icon={<Star size={16} className="fill-yellow-400 text-yellow-400"/>} val={`${ride.rating}`} />
+                          <RideStat icon={<CheckCircle2 size={16}/>} val="AC" />
+                        </div>
+
+                        <div className="flex items-center gap-2 text-[10px] font-black text-slate-300 uppercase tracking-widest">
+                           <Info size={12} /> Includes Fuel, Driver & Taxes
+                        </div>
+                      </div>
+                    </div>
+                  </motion.div>
+                ))}
+                </AnimatePresence>
+              </div>
+            </div>
+
+            {/* 2. Sticky Summary Column */}
+            <div className="lg:col-span-1 h-full">
+              <div className="sticky top-28 bg-slate-900 rounded-[2.5rem] p-8 text-white shadow-2xl border border-white/5">
+                <div className="flex items-center gap-3 mb-8 border-b border-white/10 pb-6">
+                  <div className="bg-blue-600 p-2 rounded-xl"><Zap size={20} className="fill-blue-400" /></div>
+                  <h4 className="text-xl font-black tracking-tight">Booking Details</h4>
+                </div>
+                
+                <div className="space-y-6 mb-12">
+                  <SummaryItem label="Route Map" value={`${searchParams.pickup} → ${searchParams.drop}`} icon={<MapPin size={16}/>} />
+                  <SummaryItem label="Scheduled At" value={new Date(searchParams.travelDate).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })} icon={<Calendar size={16}/>} />
+                  <SummaryItem label="Quantity" value={`${searchParams.passengers} Guests, ${searchParams.bags} Bags`} icon={<Users size={16}/>} />
+                  <SummaryItem label="Selected Vehicle" value={selectedRide?.name || "Pending..."} icon={<Car size={16}/>} />
+                </div>
+
+                <div className="bg-white/5 rounded-[2rem] p-7 mb-10 border border-white/10 backdrop-blur-sm">
+                  <div className="flex justify-between items-end mb-1">
+                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em]">Estimated Total</p>
+                    {surgeMultiplier > 1.15 && <span className="text-[8px] font-black bg-amber-500 text-slate-900 px-2 py-0.5 rounded shadow-sm">PEAK SURGE</span>}
+                  </div>
+                  <p className="text-5xl font-black text-white tracking-tighter">{formatCurrency(selectedRide?.dynamicPrice || 0)}</p>
+                  <p className="text-[9px] text-slate-500 mt-3 italic leading-relaxed">Price may adjust based on actual parking & toll charges.</p>
+                </div>
+
+                <button 
+                  onClick={handleContinue}
+                  className="w-full bg-blue-600 hover:bg-blue-500 text-white font-black py-5 rounded-2xl shadow-xl shadow-blue-900/30 flex items-center justify-center gap-3 transition-all active:scale-95 group"
+                >
+                  SECURE BOOKING <ArrowRight size={20} className="group-hover:translate-x-1 transition-transform" />
+                </button>
+                
+                <p className="mt-8 flex items-center gap-2 justify-center text-[9px] font-black text-white/20 uppercase tracking-[0.3em]">
+                  <ShieldCheck size={14} /> 256-Bit SSL Secured
+                </p>
+              </div>
+            </div>
           </div>
         )}
-      </section>
-    </div>
-  );
-}
-
-function Field({ icon, label, children }) {
-  return (
-    <div className="rounded-[1.75rem] border border-slate-200 bg-slate-50 px-5 py-4">
-      <div className="mb-2 flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.25em] text-slate-400">
-        {icon}
-        {label}
       </div>
-      {children}
     </div>
   );
 }
 
-function MiniStat({ label, value }) {
+// --- SUB-COMPONENTS ---
+
+function SearchField({ label, value, onChange, type = "text", icon, placeholder, minimal = false }) {
   return (
-    <div className="rounded-2xl bg-slate-50 px-4 py-3">
-      <p className="text-[10px] font-black uppercase tracking-[0.22em] text-slate-400">{label}</p>
-      <p className="mt-2 text-sm font-black text-slate-900">{value}</p>
+    <div className={`${minimal ? 'flex-1' : 'bg-slate-50 border border-slate-100 rounded-2xl px-5 py-4'} transition-all focus-within:ring-2 focus-within:ring-blue-600/10`}>
+      <p className="text-[9px] font-black uppercase tracking-[0.2em] text-slate-400 mb-2 flex items-center gap-2">
+        {icon} {label}
+      </p>
+      <input 
+        type={type} 
+        value={value} 
+        onChange={e => onChange(e.target.value)} 
+        placeholder={placeholder}
+        className="w-full bg-transparent font-black text-slate-900 outline-none text-sm placeholder:text-slate-300" 
+      />
     </div>
   );
 }
 
-function Badge({ icon, text }) {
+function RideStat({ icon, val }) {
   return (
-    <div className="flex items-center gap-2 text-sm font-black text-slate-500">
-      <div className="text-blue-600">{icon}</div>
-      {text}
+    <div className="flex items-center gap-2 text-xs font-bold text-slate-600">
+      <span className="text-blue-500 bg-blue-50 p-1.5 rounded-lg">{icon}</span> {val}
     </div>
   );
 }
 
-function SummaryTile({ icon, label, value }) {
+function SummaryItem({ label, value, icon }) {
   return (
-    <div className="rounded-[1.5rem] bg-white/5 p-4">
-      <div className="flex items-center gap-2 text-blue-200">
-        {icon}
-        <span className="text-[10px] font-black uppercase tracking-[0.24em] text-white/55">
-          {label}
-        </span>
+    <div className="flex gap-4 group">
+      <div className="mt-1 text-blue-400 bg-white/5 p-2 rounded-xl transition-all group-hover:bg-blue-600 group-hover:text-white group-hover:rotate-6">{icon}</div>
+      <div className="overflow-hidden">
+        <p className="text-[9px] font-bold text-slate-500 uppercase tracking-widest mb-1">{label}</p>
+        <p className="text-sm font-black text-white truncate group-hover:text-blue-400 transition-colors">{value}</p>
       </div>
-      <p className="mt-3 text-sm font-black text-white">{value}</p>
     </div>
   );
 }

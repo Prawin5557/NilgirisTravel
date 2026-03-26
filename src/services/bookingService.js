@@ -5,237 +5,120 @@ import {
   demoGetUnifiedUserBookings,
 } from "./demoBookingService";
 import { isDemoMode } from "./demoService";
-import { validators } from "../utils/validators";
+import { validators, validateCheckoutForm } from "../utils/validators";
 import { parseApiError, logError } from "../utils/errorHandler";
+import { toast } from "sonner";
 
 /**
- * Validate booking data
+ * Nilgiris Travel - Master Booking Service
+ * The bridge between the Checkout UI and the Database/Demo Storage.
  */
-function validateBookingPayload(payload) {
-  if (!payload.type) {
-    return { valid: false, message: "Booking type is required" };
-  }
-
-  const validTypes = ["Hotel", "Bus", "Cab", "Package", "Adventure"];
-  if (!validTypes.includes(payload.type)) {
-    return { valid: false, message: `Invalid booking type: ${payload.type}` };
-  }
-
-  if (!payload.title) {
-    return { valid: false, message: "Booking title is required" };
-  }
-
-  const amountValidation = validators.amount(payload.totalAmount);
-  if (!amountValidation.valid) {
-    return { valid: false, message: amountValidation.message };
-  }
-
-  if (payload.billing) {
-    const emailValidation = validators.email(payload.billing.email);
-    if (!emailValidation.valid) {
-      return { valid: false, message: `Billing email: ${emailValidation.message}` };
-    }
-
-    const phoneValidation = validators.phone(payload.billing.phone);
-    if (!phoneValidation.valid) {
-      return { valid: false, message: `Billing phone: ${phoneValidation.message}` };
-    }
-  }
-
-  return { valid: true };
-}
 
 /**
- * Create booking
+ * 1. CREATE BOOKING
+ * Wired to: Booking.jsx (Step 3 Confirm Button)
  */
 export async function createBooking(payload) {
   try {
-    // Validate payload
-    const validation = validateBookingPayload(payload);
-    if (!validation.valid) {
-      throw parseApiError({
-        response: {
-          status: 400,
-          data: { error: validation.message, code: "VALIDATION_ERROR" },
-        },
-      });
-    }
+    // A. Validation Wiring
+    const error = validateCheckoutForm(payload);
+    if (error) throw new Error(error);
 
-    // Sanitize payment info
-    const sanitizedPayload = { ...payload };
-    if (sanitizedPayload.billing) {
-      sanitizedPayload.billing = {
-        ...sanitizedPayload.billing,
-        cardNumber: undefined,
-        cvv: undefined,
-      };
-    }
+    // B. Sanitization (Security Wiring)
+    // We strictly remove sensitive payment info before it touches the network/logs
+    const sanitizedPayload = { 
+      ...payload,
+      billing: payload.billing ? {
+        ...payload.billing,
+        cvv: undefined, // Never send CVV to the database
+        cardNumber: payload.billing.cardNumber?.slice(-4) // Only store last 4 digits
+      } : null,
+      createdAt: new Date().toISOString(),
+      status: payload.status || "Confirmed"
+    };
 
-    let response;
+    let result;
+
     if (isDemoMode) {
+      // Use LocalStorage-based demo logic
       const demoResponse = await demoCreateUnifiedBooking(sanitizedPayload);
-      // demoCreateUnifiedBooking returns { data: booking }, while API route returns booking directly in data.
-      response = demoResponse?.data || demoResponse;
+      result = demoResponse?.data || demoResponse;
     } else {
+      // Real API Call
       const apiResponse = await apiClient.post("/bookings", sanitizedPayload);
-      response = apiResponse.data;
+      result = apiResponse.data;
     }
 
-    if (!response || !response.id) {
-      throw new Error("Invalid booking response");
-    }
+    if (!result || !result.id) throw new Error("Server failed to generate booking ID.");
 
-    return response;
+    return result;
+
   } catch (error) {
     const appError = parseApiError(error);
-    logError(appError, { context: "createBooking", type: payload.type });
+    logError(appError, { context: "createBooking", type: payload?.type });
     throw appError;
   }
 }
 
 /**
- * Confirm hotel booking
- */
-export async function confirmBooking(payload) {
-  try {
-    return createBooking({ ...payload, type: "Hotel" });
-  } catch (error) {
-    logError(error, { context: "confirmBooking" });
-    throw error;
-  }
-}
-
-/**
- * Get user bookings
+ * 2. GET USER BOOKINGS
+ * Wired to: MyBookings.jsx
  */
 export async function getUserBookings(filters = {}) {
   try {
-    let response;
+    let data;
+
     if (isDemoMode) {
-      response = await demoGetUnifiedUserBookings();
+      data = await demoGetUnifiedUserBookings();
     } else {
-      const queryParams = new URLSearchParams();
-      if (filters.type) queryParams.append("type", filters.type);
-      if (filters.status) queryParams.append("status", filters.status);
+      const params = new URLSearchParams();
+      if (filters.type && filters.type !== "All") params.append("type", filters.type);
+      if (filters.status) params.append("status", filters.status);
 
-      const apiResponse = await apiClient.get(
-        `/bookings${queryParams.toString() ? `?${queryParams.toString()}` : ""}`
-      );
-      response = apiResponse.data;
+      const response = await apiClient.get(`/bookings?${params.toString()}`);
+      data = response.data;
     }
 
-    if (!Array.isArray(response)) {
-      return [];
-    }
+    if (!Array.isArray(data)) return [];
 
-    // Sort by creation date (newest first)
-    return response.sort(
-      (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
-    );
+    // Sort: Newest trips at the top
+    return data.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
   } catch (error) {
-    const appError = parseApiError(error);
-    logError(appError, { context: "getUserBookings" });
-    throw appError;
+    throw parseApiError(error);
   }
 }
 
 /**
- * Get booking by ID
- */
-export async function getBookingById(id) {
-  try {
-    if (!id || typeof id !== "string") {
-      throw parseApiError({
-        response: {
-          status: 400,
-          data: { error: "Booking ID is required", code: "VALIDATION_ERROR" },
-        },
-      });
-    }
-
-    const response = await apiClient.get(`/bookings/${id}`);
-    return response.data;
-  } catch (error) {
-    const appError = parseApiError(error);
-    logError(appError, { context: "getBookingById", id });
-    throw appError;
-  }
-}
-
-/**
- * Cancel booking
+ * 3. CANCEL BOOKING
+ * Wired to: MyBookings.jsx (Trash Icon)
  */
 export async function cancelUserBooking(id) {
   try {
-    if (!id || typeof id !== "string") {
-      throw parseApiError({
-        response: {
-          status: 400,
-          data: { error: "Booking ID is required", code: "VALIDATION_ERROR" },
-        },
-      });
-    }
+    if (!id) throw new Error("Booking reference ID is required.");
 
-    let response;
+    let result;
     if (isDemoMode) {
-      response = await demoCancelUnifiedBooking(id);
+      result = await demoCancelUnifiedBooking(id);
     } else {
-      const apiResponse = await apiClient.post(`/bookings/${id}/cancel`);
-      response = apiResponse.data;
+      const response = await apiClient.post(`/bookings/${id}/cancel`);
+      result = response.data;
     }
 
-    return response;
+    return result;
   } catch (error) {
-    const appError = parseApiError(error);
-    logError(appError, { context: "cancelUserBooking", id });
-    throw appError;
+    throw parseApiError(error);
   }
 }
 
 /**
- * Update booking
+ * 4. DOWNLOAD INVOICE
+ * Wired to: MyBookings.jsx & Success Screen
  */
-export async function updateBooking(id, updates) {
+export async function getInvoiceBlob(bookingId) {
   try {
-    if (!id || typeof id !== "string") {
-      throw parseApiError({
-        response: {
-          status: 400,
-          data: { error: "Booking ID is required", code: "VALIDATION_ERROR" },
-        },
-      });
-    }
-
-    if (!updates || Object.keys(updates).length === 0) {
-      throw parseApiError({
-        response: {
-          status: 400,
-          data: { error: "No updates provided", code: "VALIDATION_ERROR" },
-        },
-      });
-    }
-
-    const response = await apiClient.patch(`/bookings/${id}`, updates);
-    return response.data;
-  } catch (error) {
-    const appError = parseApiError(error);
-    logError(appError, { context: "updateBooking", id });
-    throw appError;
-  }
-}
-
-/**
- * Download invoice
- */
-export async function downloadInvoice(bookingId) {
-  try {
-    if (!bookingId) {
-      throw parseApiError({
-        response: {
-          status: 400,
-          data: { error: "Booking ID is required", code: "VALIDATION_ERROR" },
-        },
-      });
+    if (isDemoMode) {
+      throw new Error("PDF generation requires a live server. Using text invoice fallback.");
     }
 
     const response = await apiClient.get(`/bookings/${bookingId}/invoice`, {
@@ -244,8 +127,23 @@ export async function downloadInvoice(bookingId) {
 
     return response.data;
   } catch (error) {
-    const appError = parseApiError(error);
-    logError(appError, { context: "downloadInvoice", id: bookingId });
-    throw appError;
+    // If PDF fails, our UI is wired to use the client-side text invoice we built in utils/invoice.js
+    throw parseApiError(error);
+  }
+}
+
+/**
+ * 5. GET BOOKING BY ID (For Details/Tracking)
+ */
+export async function getBookingById(id) {
+  try {
+    if (isDemoMode) {
+      const all = await demoGetUnifiedUserBookings();
+      return all.find(b => b.id === id || b.bookingCode === id);
+    }
+    const response = await apiClient.get(`/bookings/${id}`);
+    return response.data;
+  } catch (error) {
+    throw parseApiError(error);
   }
 }

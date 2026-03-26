@@ -1,9 +1,12 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useState, useMemo, useCallback } from "react";
 import { toast } from "sonner";
-import { usePersistentState } from "../hooks/usePersistentState";
 
 const AuthContext = createContext(null);
 
+/**
+ * Nilgiris Travel - Master Auth Hook
+ * Wired to provide user data, tokens, and role checks globally.
+ */
 export const useAuth = () => {
   const context = useContext(AuthContext);
   if (!context) throw new Error("useAuth must be used within an AuthProvider");
@@ -11,81 +14,110 @@ export const useAuth = () => {
 };
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = usePersistentState("user", null);
+  // State Wiring
+  const [user, setUser] = useState(null);
+  const [token, setToken] = useState(localStorage.getItem("token"));
   const [loading, setLoading] = useState(true);
   const [tokenExpired, setTokenExpired] = useState(false);
 
+  // 1. BOOT WIRING: Validate session on app start
   useEffect(() => {
-    const savedToken = localStorage.getItem("token");
-    const savedUser = localStorage.getItem("user");
-    const expiryTime = localStorage.getItem("tokenExpiry");
+    const initializeAuth = () => {
+      const savedToken = localStorage.getItem("token");
+      const savedUser = localStorage.getItem("user");
+      const expiryTime = localStorage.getItem("tokenExpiry");
 
-    if (!savedToken || !savedUser) {
+      if (!savedToken || !savedUser) {
+        setLoading(false);
+        return;
+      }
+
+      // Check Expiry (24-hour logic)
+      if (expiryTime && Date.now() > Number(expiryTime)) {
+        handleSessionExpiry();
+        return;
+      }
+
+      try {
+        setUser(JSON.parse(savedUser));
+        setToken(savedToken);
+      } catch (err) {
+        clearAuthData();
+      }
       setLoading(false);
-      return;
-    }
+    };
 
-    if (expiryTime && Date.now() > Number(expiryTime)) {
-      localStorage.removeItem("token");
-      localStorage.removeItem("tokenExpiry");
-      localStorage.removeItem("user");
-      setUser(null);
-      setTokenExpired(true);
-      setLoading(false);
-      return;
-    }
+    initializeAuth();
+  }, []);
 
-    try {
-      setUser(JSON.parse(savedUser));
-    } catch {
-      localStorage.removeItem("token");
-      localStorage.removeItem("tokenExpiry");
-      localStorage.removeItem("user");
-      setUser(null);
-    }
-
-    setLoading(false);
-  }, [setUser]);
-
+  // 2. UNAUTHORIZED EVENT WIRING
   useEffect(() => {
     const handleUnauthorized = () => {
-      setUser(null);
-      setTokenExpired(false);
+      clearAuthData();
+      toast.error("Session expired. Please log in again.");
     };
 
     window.addEventListener("auth:unauthorized", handleUnauthorized);
     return () => window.removeEventListener("auth:unauthorized", handleUnauthorized);
-  }, [setUser]);
+  }, []);
 
-  const login = ({ token, user: authUser }) => {
-    const expiryTime = Date.now() + 24 * 60 * 60 * 1000;
-    localStorage.setItem("token", token);
-    localStorage.setItem("tokenExpiry", String(expiryTime));
-    setUser(authUser);
-    setTokenExpired(false);
-    toast.success(`Welcome back, ${authUser.name}!`);
-  };
-
-  const logout = () => {
+  // 3. INTERNAL HELPERS
+  const clearAuthData = () => {
     localStorage.removeItem("token");
     localStorage.removeItem("tokenExpiry");
     localStorage.removeItem("user");
     setUser(null);
-    setTokenExpired(false);
-    toast.info("Logged out successfully");
+    setToken(null);
   };
 
+  const handleSessionExpiry = () => {
+    clearAuthData();
+    setTokenExpired(true);
+    setLoading(false);
+  };
+
+  // 4. LOGIN WIRING
+  const login = useCallback(({ token: newToken, user: authUser }) => {
+    const expiryTime = Date.now() + 24 * 60 * 60 * 1000; // 24 Hours
+    
+    localStorage.setItem("token", newToken);
+    localStorage.setItem("tokenExpiry", String(expiryTime));
+    localStorage.setItem("user", JSON.stringify(authUser));
+    
+    setToken(newToken);
+    setUser(authUser);
+    setTokenExpired(false);
+    
+    toast.success(`Welcome back, ${authUser.name}!`, {
+      description: `Logged in as ${authUser.role || 'Member'}`
+    });
+  }, []);
+
+  // 5. LOGOUT WIRING
+  const logout = useCallback(() => {
+    clearAuthData();
+    setTokenExpired(false);
+    toast.info("Signed out successfully.");
+    window.location.href = "/"; // Force clean redirect
+  }, []);
+
+  // 6. VALUE MEMOIZATION (Performance Wiring)
+  // Ensures components only re-render when user data actually changes
+  const value = useMemo(() => ({
+    user,
+    token,
+    login,
+    logout,
+    loading,
+    tokenExpired,
+    isAuthenticated: !!user && !!token,
+    isAdmin: user?.role === 'admin',
+    isPartner: user?.role === 'partner',
+    isUser: user?.role === 'user' || !user?.role
+  }), [user, token, loading, tokenExpired, login, logout]);
+
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        login,
-        logout,
-        isAuthenticated: !!user && !!localStorage.getItem("token"),
-        loading,
-        tokenExpired,
-      }}
-    >
+    <AuthContext.Provider value={value}>
       {!loading && children}
     </AuthContext.Provider>
   );

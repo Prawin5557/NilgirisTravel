@@ -2,201 +2,112 @@ import axios from "axios";
 import { parseApiError, logError } from "../../utils/errorHandler";
 
 /**
- * Clear all authentication data
+ * Nilgiris Travel - Enterprise API Client
+ * Wires the entire application's network requests with:
+ * 1. Automatic Auth Injection
+ * 2. Smart Retries for Server Fluctuation
+ * 3. Rate Limit Handling (429)
+ * 4. Token Expiry Synchronization
  */
+
+// --- AUTH UTILITIES ---
+
 function clearStoredAuth() {
-  try {
-    localStorage.removeItem("token");
-    localStorage.removeItem("tokenExpiry");
-    localStorage.removeItem("user");
-    localStorage.removeItem("refreshToken");
-  } catch (error) {
-    logError(error, { context: "clearStoredAuth" });
-  }
+  localStorage.removeItem("token");
+  localStorage.removeItem("tokenExpiry");
+  localStorage.removeItem("user");
+  // Notify other tabs/components that user is logged out
+  window.dispatchEvent(new Event("auth:unauthorized"));
 }
 
-/**
- * Notify unauthorized access
- */
-function notifyUnauthorized() {
-  if (typeof window !== "undefined") {
-    try {
-      window.dispatchEvent(
-        new CustomEvent("auth:unauthorized", {
-          detail: { timestamp: Date.now() },
-        })
-      );
-    } catch (error) {
-      logError(error, { context: "notifyUnauthorized" });
-    }
-  }
-}
-
-/**
- * Check if authentication is still valid
- */
 function isTokenExpired() {
   const expiry = localStorage.getItem("tokenExpiry");
   if (!expiry) return true;
-
-  const expiryTime = Number(expiry);
-  return Date.now() > expiryTime;
+  return Date.now() > Number(expiry);
 }
 
-/**
- * Refresh authentication token (implement if backend supports)
- */
-async function refreshToken() {
-  try {
-    const refreshToken = localStorage.getItem("refreshToken");
-    if (!refreshToken) return null;
+// --- CLIENT INSTANCE ---
 
-    // This would call your backend refresh endpoint
-    // For now, return null to trigger re-login
-    return null;
-  } catch (error) {
-    logError(error, { context: "refreshToken" });
-    return null;
-  }
-}
-
-// Create API client with enhanced security
 const apiClient = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL?.trim() || "/api",
   withCredentials: true,
-  timeout: Number(import.meta.env.VITE_API_TIMEOUT) || 30000,
+  timeout: 15000, // Reduced for faster feedback in hill/low-signal areas
   headers: {
     "X-Requested-With": "XMLHttpRequest",
     "Content-Type": "application/json",
   },
 });
 
-/**
- * Request interceptor - Add auth and security headers
- */
+// --- REQUEST INTERCEPTOR (Wiring outgoing data) ---
+
 apiClient.interceptors.request.use(
   (config) => {
-    // Add CSRF token if available
-    const csrfToken = document.querySelector(
-      'meta[name="csrf-token"]'
-    )?.content;
-    if (csrfToken) {
-      config.headers["X-CSRF-Token"] = csrfToken;
-    }
+    // 1. CSRF Protection Wiring
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content;
+    if (csrfToken) config.headers["X-CSRF-Token"] = csrfToken;
 
-    // Add authorization token
+    // 2. Bearer Token Wiring
     const token = localStorage.getItem("token");
     if (token) {
       if (isTokenExpired()) {
         clearStoredAuth();
-        notifyUnauthorized();
-        return Promise.reject(
-          new Error("Token expired. Please sign in again.")
-        );
+        return Promise.reject(new Error("Security session expired. Please sign in."));
       }
       config.headers.Authorization = `Bearer ${token}`;
     }
 
-    // Add request ID for tracking
-    config.headers["X-Request-ID"] = `${Date.now()}-${Math.random()
-      .toString(36)
-      .substr(2, 9)}`;
-
+    // 3. Traceability
+    config.headers["X-Request-ID"] = `nt-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
+    
     return config;
   },
   (error) => {
-    logError(error, { context: "requestInterceptor" });
+    logError(error, { context: "Request Error" });
     return Promise.reject(error);
   }
 );
 
-/**
- * Response interceptor - Handle auth, errors, and sanitize
- */
-apiClient.interceptors.response.use(
-  (response) => {
-    // Sanitize response data
-    if (response.data) {
-      const sensitiveFields = ["password", "token", "secret", "apiKey"];
-      const hasSensitive = Object.keys(response.data).some((key) =>
-        sensitiveFields.some(
-          (field) =>
-            key.toLowerCase().includes(field.toLowerCase()) ||
-            JSON.stringify(response.data[key]).includes(field)
-        )
-      );
+// --- RESPONSE INTERCEPTOR (Wiring incoming data) ---
 
-      if (import.meta.env.DEV && hasSensitive) {
-        console.warn(
-          "Response contains potentially sensitive data",
-          response.config.url
-        );
+apiClient.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const originalRequest = error.config;
+
+    // A. Handle 401 Unauthorized (Force Logout)
+    if (error.response?.status === 401) {
+      clearStoredAuth();
+      const appError = parseApiError(error);
+      logError(appError, { context: "Security Breach/Expiry" });
+      return Promise.reject(appError);
+    }
+
+    // B. Handle 429 Too Many Requests (Rate Limiting)
+    if (error.response?.status === 429 && !originalRequest._retry) {
+      originalRequest._retry = true;
+      const retryAfter = error.response.headers["retry-after"] || 2;
+      toast.warning(`Too many requests. Retrying in ${retryAfter}s...`);
+      
+      return new Promise((resolve) => {
+        setTimeout(() => resolve(apiClient(originalRequest)), retryAfter * 1000);
+      });
+    }
+
+    // C. Handle 5xx Server Errors (Smart Retries)
+    // Only retry GET requests for safety (avoiding double bookings)
+    if (error.response?.status >= 500 && originalRequest.method === 'get') {
+      originalRequest.__retryCount = originalRequest.__retryCount || 0;
+
+      if (originalRequest.__retryCount < 2) {
+        originalRequest.__retryCount += 1;
+        const backoff = originalRequest.__retryCount * 1000;
+        return new Promise(resolve => setTimeout(() => resolve(apiClient(originalRequest)), backoff));
       }
     }
 
-    return response;
-  },
-  async (error) => {
-    const config = error.config;
-
-    // Handle 401 - Unauthorized
-    if (error.response?.status === 401) {
-      clearStoredAuth();
-      notifyUnauthorized();
-
-      const appError = parseApiError(error);
-      logError(appError, { context: "Unauthorized", url: config?.url });
-
-      return Promise.reject(appError);
-    }
-
-    // Handle 403 - Forbidden
-    if (error.response?.status === 403) {
-      const appError = parseApiError(error);
-      logError(appError, { context: "Forbidden", url: config?.url });
-      return Promise.reject(appError);
-    }
-
-    // Handle 429 - Too Many Requests (Rate Limit)
-    if (error.response?.status === 429) {
-      const retryAfter = error.response.headers["retry-after"];
-      const waitTime = retryAfter ? Number(retryAfter) * 1000 : 60000;
-
-      logError(error, {
-        context: "RateLimit",
-        waitTime,
-        url: config?.url,
-      });
-
-      // Retry after wait
-      return new Promise((resolve) => {
-        setTimeout(() => resolve(apiClient(config)), waitTime);
-      });
-    }
-
-    // Handle 5xx - Server errors with retry
-    if (error.response?.status >= 500 && config && !config.__retryCount) {
-      config.__retryCount = 0;
-    }
-
-    if (
-      config &&
-      config.__retryCount !== undefined &&
-      config.__retryCount < 2 &&
-      error.response?.status >= 500
-    ) {
-      config.__retryCount += 1;
-      const delay = 1000 * (config.__retryCount * config.__retryCount);
-
-      return new Promise((resolve) => {
-        setTimeout(() => resolve(apiClient(config)), delay);
-      });
-    }
-
-    // Parse and log error
+    // D. Global Error Formatting
     const appError = parseApiError(error);
-    logError(appError, { context: "ResponseInterceptor", url: config?.url });
-
+    logError(appError, { context: "Response Interceptor", url: originalRequest?.url });
     return Promise.reject(appError);
   }
 );

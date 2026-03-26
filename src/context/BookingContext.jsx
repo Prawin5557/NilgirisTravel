@@ -1,6 +1,7 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from "react";
 import { cancelUserBooking, getUserBookings } from "../services/bookingService";
 import { useAuth } from "./AuthContext";
+import { toast } from "sonner";
 
 const BookingContext = createContext();
 
@@ -10,57 +11,64 @@ export const BookingProvider = ({ children }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    if (!isAuthenticated) {
-      setBookings([]);
+  // 1. DATA FETCHING WIRING
+  const refreshBookings = useCallback(async () => {
+    if (!isAuthenticated) return;
+    
+    setLoading(true);
+    try {
+      const response = await getUserBookings();
+      setBookings(response || []);
+      setError("");
+    } catch (err) {
+      const msg = err.response?.data?.error || "Failed to sync your bookings.";
+      setError(msg);
+      // Only toast if it's a real error, not just an empty list
+      if (err.response?.status !== 404) toast.error(msg);
+    } finally {
       setLoading(false);
-      setError("");
-      return;
     }
+  }, [isAuthenticated]);
 
-    let active = true;
+  useEffect(() => {
+    refreshBookings();
+  }, [refreshBookings, user?.id]);
 
-    const loadBookings = async () => {
-      setLoading(true);
-      setError("");
-      try {
-        const response = await getUserBookings();
-        if (active) {
-          setBookings(response);
-        }
-      } catch (loadError) {
-        if (active) {
-          setBookings([]);
-          setError(loadError.response?.data?.error || "Failed to load bookings.");
-        }
-      } finally {
-        if (active) {
-          setLoading(false);
-        }
-      }
-    };
+  // 2. ADD BOOKING (Used by Billing Page)
+  const addBooking = useCallback((newBooking) => {
+    setBookings((prev) => [newBooking, ...prev]);
+  }, []);
 
-    loadBookings();
-    return () => {
-      active = false;
-    };
-  }, [isAuthenticated, user?.id]);
-
-  const addBooking = (bookingData) => {
-    setBookings((current) => [bookingData, ...current.filter((item) => item.id !== bookingData.id)]);
-    return bookingData;
+  // 3. CANCEL BOOKING (Used by Dashboard)
+  const cancelBooking = async (bookingId) => {
+    try {
+      const updatedBooking = await cancelUserBooking(bookingId);
+      
+      // Update local state immediately for a "Perfect" feel
+      setBookings((current) =>
+        current.map((b) => (b.id === bookingId ? { ...b, status: "Cancelled" } : b))
+      );
+      
+      toast.success("Booking cancelled successfully.");
+      return updatedBooking;
+    } catch (err) {
+      toast.error("Could not cancel booking. Please contact support.");
+      throw err;
+    }
   };
 
-  const removeBooking = async (bookingId) => {
-    const cancelledBooking = await cancelUserBooking(bookingId);
-    setBookings((current) =>
-      current.map((booking) => (booking.id === bookingId ? cancelledBooking : booking)),
-    );
-    return cancelledBooking;
-  };
+  // Memoize context value for performance
+  const value = useMemo(() => ({
+    bookings,
+    loading,
+    error,
+    addBooking,
+    cancelBooking,
+    refreshBookings
+  }), [bookings, loading, error, addBooking, refreshBookings]);
 
   return (
-    <BookingContext.Provider value={{ bookings, loading, error, addBooking, removeBooking, setBookings }}>
+    <BookingContext.Provider value={value}>
       {children}
     </BookingContext.Provider>
   );
@@ -68,8 +76,6 @@ export const BookingProvider = ({ children }) => {
 
 export const useBooking = () => {
   const context = useContext(BookingContext);
-  if (!context) {
-    throw new Error("useBooking must be used within a BookingProvider");
-  }
+  if (!context) throw new Error("useBooking must be used within a BookingProvider");
   return context;
 };

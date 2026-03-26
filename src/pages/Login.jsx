@@ -1,284 +1,262 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useNavigate, Link, useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { loginUser } from "../services/authService";
 import { 
   Mail, Lock, Eye, EyeOff, ArrowRight, 
-  ShieldCheck, User, Briefcase 
+  ShieldCheck, User, Briefcase, ChevronLeft, Sparkles 
 } from "lucide-react";
 import { toast } from "sonner";
+import { validators } from "../utils/validators"; // WIRING: Using unified validation
 
 export default function Login() {
-  const [role, setRole] = useState("user"); // 'user' or 'partner'
-  const [form, setForm] = useState({ email: "", password: "" });
-  const [showPassword, setShowPassword] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
   const { login, isAuthenticated, user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-
-  useEffect(() => {
-    if (!isAuthenticated || !user) return;
-
-    if (user.role === "admin") {
-      navigate("/admin-dashboard", { replace: true });
-      return;
-    }
-
-    if (user.role === "partner") {
-      navigate("/partner-dashboard", { replace: true });
-      return;
-    }
-
-    navigate(location.state?.from?.pathname || "/", { replace: true });
-  }, [isAuthenticated, location.state, navigate, user]);
-
   const [searchParams] = useSearchParams();
 
+  // --- STATE ---
+  const [role, setRole] = useState("user"); 
+  const [form, setForm] = useState({ email: "", password: "" });
+  const [showPassword, setShowPassword] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+
+  // 1. AUTH GUARD WIRING: Redirect users who are already logged in
+  useEffect(() => {
+    if (isAuthenticated && user) {
+      let target = "/";
+      if (user.isAdmin) target = "/admin-dashboard";
+      else if (user.isPartner) target = "/partner-dashboard";
+      else target = location.state?.from?.pathname || "/";
+
+      navigate(target, { replace: true });
+    }
+  }, [isAuthenticated, user, navigate, location]);
+
+  // 2. DEMO WIRING: Auto-fill via URL or Buttons
   useEffect(() => {
     const demoRole = searchParams.get("demo");
-    if (!demoRole) return;
+    if (demoRole) handleDemoFill(demoRole);
+  }, [searchParams]);
 
-    const demoData = {
+  const handleDemoFill = (selectedRole) => {
+    const credentials = {
       user: { email: "user@nilgiris.com", password: "user123" },
       partner: { email: "partner@nilgiris.com", password: "partner123" },
       admin: { email: "admin@gmail.com", password: "admin123" },
     };
-
-    if (demoData[demoRole]) {
-      setRole(demoRole);
-      setForm({ email: demoData[demoRole].email, password: demoData[demoRole].password });
+    if (credentials[selectedRole]) {
+      setRole(selectedRole);
+      setForm(credentials[selectedRole]);
+      toast.success(`Credentials for ${selectedRole} loaded`, {
+        description: "Click the sign-in button to continue."
+      });
     }
-  }, [searchParams]);
+  };
 
+  // 3. LOGIN LOGIC WIRING
   const handleLogin = async (e) => {
     e.preventDefault();
-    setIsLoading(true);
     
-    try {
-      // Validate inputs
-      if (!form.email || !form.password) {
-        toast.error("Please fill in all fields");
-        setIsLoading(false);
-        return;
-      }
+    // Validation Wiring
+    const emailCheck = validators.email(form.email);
+    if (!emailCheck.valid) return toast.error(emailCheck.message);
+    if (!form.password) return toast.error("Please enter your password.");
 
-      const authResult = await loginUser({
-        email: form.email,
+    setIsLoading(true);
+    try {
+      const result = await loginUser({
+        email: emailCheck.value,
         password: form.password,
       });
 
-      const { token, user } = authResult;
-
-      if (role === "partner" && user.role !== "partner" && user.role !== "admin") {
-        toast.error("This account is not a partner account");
-        setIsLoading(false);
-        return;
+      // Role Logic Wiring: Prevent UI confusion during demo
+      if (role === "admin" && !result.user.isAdmin) {
+        throw new Error("Access Denied: Account does not have Administrator privileges.");
+      }
+      if (role === "partner" && !result.user.isPartner && !result.user.isAdmin) {
+        throw new Error("Access Denied: Business Partner credentials required.");
       }
 
-      if (role === "admin" && user.role !== "admin") {
-        toast.error("This account is not an admin account");
-        setIsLoading(false);
-        return;
-      }
-
-      login({ token, user });
-      
-      // Redirect based on role
-      if (user.role === 'admin') {
-        navigate("/admin-dashboard");
-      } else if (user.role === 'partner') {
-        navigate("/partner-dashboard");
-      } else {
-        navigate(location.state?.from?.pathname || "/");
-      }
+      login(result); // Update global state
+      toast.success(`Access Granted`, { description: `Welcome back, ${result.user.name}` });
       
     } catch (err) {
-      const fallback = "Login failed. Please try again.";
-      const uiMessage =
-        err?.response?.data?.error ||
-        err?.response?.data?.message ||
-        (err?.message && err.message !== "" ? err.message : null) ||
-        fallback;
-
-      toast.error(uiMessage || fallback);
-
-      if (err.code === "ERR_NETWORK") {
-        console.warn("Login service is unavailable", err);
-      } else if (err?.response?.status === 500) {
-        console.warn("Server error on login", err);
-      }
+      toast.error(err.message || "Authentication failed. Check your connection.");
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex bg-white font-sans selection:bg-blue-100">
+    <div className="min-h-screen flex bg-[#F8FAFC] font-sans selection:bg-blue-600 selection:text-white">
       
-      {/* --- LEFT SIDE: THE EXPERIENCE --- */}
+      {/* --- LEFT SIDE: THE VISTA --- */}
       <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden bg-slate-900">
-        <motion.img 
-          initial={{ scale: 1.15 }} animate={{ scale: 1 }}
-          transition={{ duration: 20, repeat: Infinity, repeatType: "reverse" }}
-          src="https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?q=80&w=2000" 
-          className="absolute inset-0 w-full h-full object-cover opacity-50"
-          alt="Nilgiris"
-        />
-        <div className="absolute inset-0 bg-gradient-to-br from-blue-900/40 via-slate-900/60 to-slate-900" />
+        <motion.div 
+          initial={{ scale: 1.1 }} animate={{ scale: 1 }}
+          transition={{ duration: 2.5, ease: "easeOut" }}
+          className="absolute inset-0"
+        >
+          <img 
+            src="https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?q=80&w=2000" 
+            className="w-full h-full object-cover opacity-40 animate-ken-burns"
+            alt="Nilgiris Mountains"
+          />
+        </motion.div>
         
-        <div className="relative z-10 p-20 flex flex-col justify-center w-full">
+        <div className="absolute inset-0 bg-gradient-to-t from-slate-900 via-slate-900/20 to-transparent" />
+        
+        <div className="relative z-10 p-20 flex flex-col justify-between h-full w-full">
+          <Link to="/" className="flex items-center gap-3 text-white group">
+            <div className="bg-blue-600 text-white w-12 h-12 flex items-center justify-center rounded-2xl font-black text-xl shadow-xl group-hover:rotate-12 transition-transform">NT</div>
+            <span className="text-2xl font-black tracking-tighter uppercase">Nilgiris Travel</span>
+          </Link>
+
           <div className="max-w-md">
-            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="w-12 h-1 bg-blue-500 mb-8" />
-            <h1 className="text-5xl font-black text-white leading-tight mb-6">
-              {role === 'user' ? "Your journey continues here." : "Empower your business."}
-            </h1>
-            <p className="text-slate-300 text-lg font-medium">
-              {role === 'user' 
-                ? "Sign in to access your bookings and exclusive traveler rates." 
-                : "Manage your listings, track earnings, and grow your Nilgiris reach."}
-            </p>
+            <AnimatePresence mode="wait">
+              <motion.div 
+                key={role}
+                initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }}
+                className="space-y-6"
+              >
+                <h1 className="text-6xl font-black text-white leading-tight tracking-tighter">
+                  {role === 'user' ? "Escape into the Blue Mist." : 
+                   role === 'partner' ? "Scale your Hospitality." : "Enterprise Core Access."}
+                </h1>
+                <p className="text-slate-300 text-lg font-medium leading-relaxed opacity-80">
+                  {role === 'user' ? "Access members-only rates and manage your mountain getaways from one unified dashboard." : 
+                   role === 'partner' ? "The master control center for your stays, transport, and real-time guest analytics." : 
+                   "Authorized personnel only. Secure administrative bridge for platform-wide operations."}
+                </p>
+              </motion.div>
+            </AnimatePresence>
+          </div>
+
+          <div className="flex justify-between items-center text-slate-500 text-[10px] font-black uppercase tracking-[0.3em]">
+            <span>© {new Date().getFullYear()} NILGIRIS TRAVEL</span>
+            <div className="flex items-center gap-2 border border-slate-700 px-4 py-2 rounded-full">
+              <ShieldCheck size={12} className="text-blue-500" /> SECURE SESSION
+            </div>
           </div>
         </div>
       </div>
 
-      {/* --- RIGHT SIDE: LOGIN FORM --- */}
-      <div className="w-full lg:w-1/2 flex items-center justify-center p-8 md:p-16 bg-[#fcfcfd]">
+      {/* --- RIGHT SIDE: LOGIN HUB --- */}
+      <div className="w-full lg:w-1/2 flex items-center justify-center p-6 md:p-12">
         <div className="w-full max-w-md">
+          
+          <button 
+            onClick={() => navigate("/")}
+            className="mb-10 flex items-center gap-2 text-slate-400 hover:text-blue-600 font-black text-[10px] uppercase tracking-widest transition-all group"
+          >
+            <ChevronLeft size={16} className="group-hover:-translate-x-1 transition-transform" /> Back to Explore
+          </button>
+
           <div className="mb-10 text-center lg:text-left">
-            <h2 className="text-4xl font-black text-slate-900 mb-2">Sign In</h2>
-            <p className="text-slate-500 font-medium">Welcome back to Nilgiris Travel.</p>
+            <h2 className="text-4xl font-black text-slate-900 mb-2 tracking-tight">Sign In</h2>
+            <p className="text-slate-500 font-medium">Identify yourself to continue the journey.</p>
           </div>
 
-          {/* --- ROLE SELECTOR (TRAVELER & PARTNER ONLY) --- */}
-          <div className="flex bg-slate-100 p-1 rounded-2xl mb-8 relative">
-            <button 
-              onClick={() => setRole("user")}
-              className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl text-xs font-black uppercase tracking-widest z-10 transition-colors ${role === 'user' ? 'text-blue-600' : 'text-slate-500'}`}
-            >
-              <User size={14} /> Traveler
-            </button>
-            <button 
-              onClick={() => setRole("partner")}
-              className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl text-xs font-black uppercase tracking-widest z-10 transition-colors ${role === 'partner' ? 'text-blue-600' : 'text-slate-500'}`}
-            >
-              <Briefcase size={14} /> Partner
-            </button>
-            <button 
-              onClick={() => setRole("admin")}
-              className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl text-xs font-black uppercase tracking-widest z-10 transition-colors ${role === 'admin' ? 'text-emerald-600' : 'text-slate-500'}`}
-            >
-              <ShieldCheck size={14} /> Admin
-            </button>
+          {/* ROLE SELECTOR: SLIDING PILL */}
+          <div className="flex bg-slate-200/50 p-1 rounded-2xl mb-8 relative border border-slate-200 shadow-inner">
+            {['user', 'partner', 'admin'].map((r) => (
+              <button 
+                key={r}
+                onClick={() => setRole(r)}
+                className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest z-10 transition-all duration-300 ${role === r ? 'text-blue-700' : 'text-slate-500'}`}
+              >
+                {r === 'user' && <User size={14} />}
+                {r === 'partner' && <Briefcase size={14} />}
+                {r === 'admin' && <ShieldCheck size={14} />}
+                {r}
+              </button>
+            ))}
             
-            {/* Sliding Background Pill */}
             <motion.div 
-              className="absolute top-1 bottom-1 bg-white rounded-xl shadow-sm border border-slate-200/50 pointer-events-none"
-              initial={false}
+              className="absolute top-1 bottom-1 bg-white rounded-xl shadow-md border border-slate-100 pointer-events-none"
               animate={{ 
-                left: role === 'user' ? '0.25rem' : role === 'partner' ? 'calc(33.333% + 0.25rem)' : 'calc(66.666% + 0.25rem)',
-                width: 'calc(33.333% - 4px)' 
+                left: role === 'user' ? '4px' : role === 'partner' ? 'calc(33.33% + 2px)' : 'calc(66.66% + 1px)',
+                width: 'calc(33.33% - 4px)' 
               }}
-              transition={{ type: "spring", stiffness: 300, damping: 30 }}
+              transition={{ type: "spring", stiffness: 400, damping: 35 }}
             />
           </div>
 
-          <form onSubmit={handleLogin} className="space-y-5">
+          <form onSubmit={handleLogin} className="space-y-4">
             <div className="group relative">
-              <div className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-blue-600 transition-colors">
-                <Mail size={18} />
-              </div>
+              <Mail className="absolute left-5 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-blue-600 transition-colors" size={18} />
               <input 
                 type="email" 
                 placeholder="Email Address" 
                 value={form.email}
-                required 
-                className="w-full bg-white border border-slate-200 rounded-2xl py-4 pl-12 pr-4 outline-none focus:ring-4 focus:ring-blue-500/10 transition-all font-bold text-slate-800"
+                className="w-full bg-white border border-slate-200 rounded-2xl py-4.5 pl-14 pr-4 text-sm font-bold text-slate-900 outline-none focus:ring-4 focus:ring-blue-500/5 focus:border-blue-500 transition-all"
                 onChange={(e) => setForm({ ...form, email: e.target.value })} 
+                required
               />
             </div>
 
             <div className="group relative">
-              <div className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-blue-600 transition-colors">
-                <Lock size={18} />
-              </div>
+              <Lock className="absolute left-5 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-blue-600 transition-colors" size={18} />
               <input 
                 type={showPassword ? "text" : "password"} 
                 placeholder="Password" 
                 value={form.password}
-                required 
-                className="w-full bg-white border border-slate-200 rounded-2xl py-4 pl-12 pr-12 outline-none focus:ring-4 focus:ring-blue-500/10 transition-all font-bold text-slate-800"
+                className="w-full bg-white border border-slate-200 rounded-2xl py-4.5 pl-14 pr-14 text-sm font-bold text-slate-900 outline-none focus:ring-4 focus:ring-blue-500/5 focus:border-blue-500 transition-all"
                 onChange={(e) => setForm({ ...form, password: e.target.value })} 
+                required
               />
               <button 
                 type="button" 
                 onClick={() => setShowPassword(!showPassword)} 
-                className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-blue-600"
+                className="absolute right-5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-blue-600 transition-colors"
               >
                 {showPassword ? <EyeOff size={18}/> : <Eye size={18}/>}
               </button>
             </div>
 
-            <motion.button 
-              whileTap={{ scale: 0.98 }}
+            <div className="flex justify-end pt-1">
+              <button type="button" className="text-[10px] font-black uppercase tracking-widest text-blue-600 hover:underline decoration-2 underline-offset-4">Reset Credentials?</button>
+            </div>
+
+            <button 
               disabled={isLoading} 
-              className="w-full py-4 rounded-2xl font-black text-white bg-slate-900 hover:bg-blue-600 disabled:bg-slate-400 disabled:cursor-not-allowed shadow-xl shadow-slate-200 transition-all flex items-center justify-center gap-3"
+              className="w-full bg-slate-900 text-white py-5 rounded-2xl font-black text-xs tracking-[0.25em] uppercase shadow-xl shadow-slate-200 hover:bg-blue-600 disabled:bg-slate-300 transition-all active:scale-95 flex items-center justify-center gap-3 group"
             >
               {isLoading ? (
-                <div className="w-6 h-6 border-4 border-white/30 border-t-white rounded-full animate-spin" />
+                <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
               ) : (
-                <>
-                  Sign In as {role === 'user' ? 'Traveler' : role === 'partner' ? 'Partner' : 'Admin'}
-                  <ArrowRight size={20} />
-                </>
+                <>Sign in to {role} <ArrowRight size={18} className="group-hover:translate-x-1 transition-transform" /></>
               )}
-            </motion.button>
+            </button>
           </form>
 
-          <div className="space-y-4 rounded-2xl border border-blue-100 bg-blue-50 p-4">
-            <h3 className="text-sm font-black uppercase tracking-wider text-blue-600">Quick Demo Access</h3>
-            <p className="text-xs text-blue-700">Use these credentials for instant preview (no backend required).</p>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              <button
-                onClick={() => {
-                  setRole('user');
-                  setForm({ email: 'user@nilgiris.com', password: 'user123' });
-                }}
-                className="rounded-xl bg-white px-3 py-2 text-xs font-black text-blue-600 shadow-sm hover:bg-blue-100"
-              >Traveler</button>
-              <button
-                onClick={() => {
-                  setRole('partner');
-                  setForm({ email: 'partner@nilgiris.com', password: 'partner123' });
-                }}
-                className="rounded-xl bg-white px-3 py-2 text-xs font-black text-blue-600 shadow-sm hover:bg-blue-100"
-              >Partner</button>
-              <button
-                onClick={() => {
-                  setRole('admin');
-                  setForm({ email: 'admin@gmail.com', password: 'admin123' });
-                }}
-                className="rounded-xl bg-white px-3 py-2 text-xs font-black text-emerald-600 shadow-sm hover:bg-emerald-100"
-              >Admin</button>
-            </div>
-            <div className="mt-3 pt-3 border-t border-blue-100 rounded-2xl bg-emerald-50 p-3">
-              <p className="text-[10px] font-black text-emerald-600 mb-2">Admin Access:</p>
-              <p className="text-[10px] text-emerald-700">Email: <span className="font-bold">admin@gmail.com</span></p>
-              <p className="text-[10px] text-emerald-700">Password: <span className="font-bold">admin123</span></p>
+          {/* QUICK DEMO ACCESS PANEL */}
+          <div className="mt-10 p-6 bg-blue-50 rounded-[2.5rem] border border-blue-100 shadow-sm">
+            <h3 className="text-[10px] font-black uppercase tracking-widest text-blue-600 mb-5 flex items-center gap-2">
+              <Sparkles size={14} className="fill-blue-600" /> One-Click Simulation
+            </h3>
+            <div className="grid grid-cols-3 gap-3">
+              {['user', 'partner', 'admin'].map(r => (
+                <button 
+                  key={r}
+                  onClick={() => handleDemoFill(r)}
+                  className="bg-white py-3 rounded-xl text-[9px] font-black uppercase tracking-widest text-blue-700 shadow-sm border border-blue-100 hover:bg-blue-600 hover:text-white transition-all active:scale-95"
+                >
+                  {r}
+                </button>
+              ))}
             </div>
           </div>
 
-          <div className="mt-10 pt-8 border-t border-slate-100 flex flex-col items-center gap-4">
-            <p className="text-slate-500 font-medium text-center">
+          <div className="mt-12 text-center">
+            <p className="text-slate-500 font-medium text-sm">
               Don't have an account? 
-              <Link to="/register" className="ml-2 text-blue-600 font-black hover:underline underline-offset-4">
-                Get Started
+              <Link to="/register" className="ml-2 text-blue-600 font-black hover:underline underline-offset-4 decoration-2">
+                Join the Network
               </Link>
             </p>
-            <div className="flex items-center gap-2 text-[10px] font-black text-slate-300 uppercase tracking-[0.2em]">
-              <ShieldCheck size={14} /> Secured by Nilgiris Systems
-            </div>
           </div>
         </div>
       </div>

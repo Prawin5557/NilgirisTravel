@@ -1,224 +1,209 @@
-import React from "react";
-import { useNavigate, useParams } from "react-router-dom";
-import { motion } from "framer-motion";
-import { ArrowLeft, ChevronRight, ShieldCheck } from "lucide-react";
+import React, { useEffect } from "react";
+import { useNavigate, useParams, Link } from "react-router-dom";
+import { motion, AnimatePresence } from "framer-motion";
+import { 
+  ArrowLeft, ChevronRight, ShieldCheck, Mail, 
+  ExternalLink, BookOpen, Scale, LifeBuoy, 
+  FileText, ShieldAlert, Map as MapIcon, Info
+} from "lucide-react";
 
 const content = {
   about: {
     title: "About Nilgiris Travel",
+    icon: <Info />,
     subtitle: "A modern travel platform for stays, routes, and experiences across the Blue Mountains.",
     sections: [
-      {
-        heading: "What We Do",
-        body:
-          "Nilgiris Travel brings verified stays, curated packages, ground transport, and local experiences into one traveler-focused platform designed for Ooty, Coonoor, Kotagiri, and nearby hill destinations.",
-      },
-      {
-        heading: "Why Travelers Use Us",
-        body:
-          "We focus on reliable listings, clean booking flows, and clear journey planning so travelers can compare options faster and move from discovery to confirmation with less friction.",
-      },
+      { heading: "What We Do", body: "Nilgiris Travel brings verified stays, curated packages, ground transport, and local experiences into one traveler-focused platform designed for Ooty, Coonoor, Kotagiri, and nearby hill destinations." },
+      { heading: "Our Mission", body: "We focus on reliable listings, clean booking flows, and clear journey planning so travelers can move from discovery to confirmation with zero friction." },
     ],
   },
   careers: {
     title: "Careers",
+    icon: <BookOpen />,
     subtitle: "We are building travel infrastructure for the Nilgiris region.",
     sections: [
-      {
-        heading: "Open Roles",
-        body:
-          "Current hiring is paused in this demo build, but product, operations, partner success, and travel support roles will be listed here when recruitment opens.",
-      },
-      {
-        heading: "How To Reach Us",
-        body:
-          "Send your profile and area of interest to hello@nilgiristravel.com. We review relevant applications for future openings.",
-      },
-    ],
-  },
-  blog: {
-    title: "Travel Journal",
-    subtitle: "Destination stories, seasonal routes, and planning advice.",
-    sections: [
-      {
-        heading: "Editorial Focus",
-        body:
-          "This section will host destination guides, local travel recommendations, booking advice, and partner spotlights for travelers planning visits across the Nilgiris.",
-      },
-    ],
-  },
-  press: {
-    title: "Press",
-    subtitle: "Brand materials and media contact information.",
-    sections: [
-      {
-        heading: "Media Enquiries",
-        body:
-          "For interviews, product announcements, media kits, or brand references, contact hello@nilgiristravel.com with your publication and deadline.",
-      },
-    ],
-  },
-  investor: {
-    title: "Investor Relations",
-    subtitle: "Company updates and business overview.",
-    sections: [
-      {
-        heading: "Current Status",
-        body:
-          "This client delivery build does not publish live investor materials. Formal business updates and investor communications can be added here when needed.",
-      },
+      { heading: "Open Roles", body: "Current hiring is paused in this demo build, but product, operations, and support roles will be listed here when recruitment opens." },
+      { heading: "Culture", body: "We believe in sustainable tourism that respects the fragile ecosystem of the Western Ghats." },
     ],
   },
   help: {
     title: "Help Center",
+    icon: <LifeBuoy />,
     subtitle: "Answers for bookings, cancellations, and account support.",
     sections: [
-      {
-        heading: "Common Support Topics",
-        body:
-          "Use this page for help with sign-in, bookings, transport reservations, payment guidance, refunds, and property or partner queries.",
-      },
-      {
-        heading: "Support Contact",
-        body:
-          "Email hello@nilgiristravel.com or call +91 98765 43210 for direct assistance.",
-      },
-    ],
-  },
-  cancellation: {
-    title: "Cancellation Policy",
-    subtitle: "General cancellation guidance for travel products on the platform.",
-    sections: [
-      {
-        heading: "Stays",
-        body:
-          "Stay cancellations depend on property rules. Listings should clearly state refund windows and penalties before confirmation.",
-      },
-      {
-        heading: "Transport",
-        body:
-          "Bus and cab cancellation timelines vary by operator and booking stage. Confirm details during checkout before payment.",
-      },
+      { heading: "Support Contact", body: "Email hello@nilgiristravel.com or call +91 98765 43210 for direct assistance with active bookings." },
+      { heading: "FAQ", body: "Most issues regarding bus seats or hotel check-ins are resolved within 2 hours by our local concierge." },
     ],
   },
   terms: {
     title: "Terms of Use",
+    icon: <Scale />,
     subtitle: "Platform usage terms for travelers and partners.",
     sections: [
-      {
-        heading: "Usage",
-        body:
-          "Users must provide accurate booking details, maintain valid contact information, and avoid misuse of the platform, listings, or partner inventory.",
-      },
-      {
-        heading: "Availability",
-        body:
-          "Pricing, availability, and partner content may change. Final confirmation depends on successful reservation processing and provider acceptance where applicable.",
-      },
+      { heading: "Usage", body: "Users must provide accurate booking details, maintain valid contact information, and avoid misuse of the platform inventory." },
+      { heading: "Availability", body: "Pricing and availability are live synced. Final confirmation depends on provider acceptance." },
     ],
   },
   privacy: {
     title: "Privacy Policy",
+    icon: <ShieldCheck />,
     subtitle: "How traveler and partner information is handled.",
     sections: [
-      {
-        heading: "Information Collected",
-        body:
-          "The platform may store profile details, booking metadata, support interactions, and travel preferences needed to operate reservations and account features.",
-      },
-      {
-        heading: "Purpose",
-        body:
-          "Data is used to manage bookings, improve service quality, support operations, and enable communication related to account and reservation activity.",
-      },
+      { heading: "Data Collection", body: "We store profile details, booking metadata, and travel preferences needed to operate reservations." },
+      { heading: "Security", body: "All payment data is handled through encrypted 256-bit SSL sessions and never stored on our local servers." },
     ],
   },
-  refund: {
-    title: "Refund Policy",
-    subtitle: "How refunds are processed when cancellations are eligible.",
+  cancellation: {
+    title: "Cancellations",
+    icon: <ShieldAlert />,
+    subtitle: "General guidance for refunds and trip changes.",
     sections: [
-      {
-        heading: "Refund Processing",
-        body:
-          "Refund eligibility depends on the product and cancellation window. Approved refunds are processed back to the original payment method after confirmation.",
-      },
-    ],
-  },
-  sitemap: {
-    title: "Site Map",
-    subtitle: "Quick navigation across the product.",
-    sections: [
-      {
-        heading: "Core Pages",
-        body:
-          "Home, Hotels, Packages, Bus, Cab, Adventures, Details, Login, Register, Wishlist, My Bookings, Settings, Admin Dashboard, and Partner Dashboard.",
-      },
-    ],
-  },
-  safety: {
-    title: "Safety Guidelines",
-    subtitle: "Basic guidance for smooth and safe travel experiences.",
-    sections: [
-      {
-        heading: "Before Departure",
-        body:
-          "Carry valid ID, verify booking details in advance, arrive early for transport pickups, and keep emergency contact information accessible.",
-      },
-      {
-        heading: "During Your Trip",
-        body:
-          "Use verified operators, confirm contact details with hosts or drivers, and report issues through support channels if anything looks incorrect.",
-      },
+      { heading: "Stay Policy", body: "Hotel cancellations depend on individual property rules, typically offering free refunds 48-72 hours before check-in." },
+      { heading: "Transport Policy", body: "Bus and Cab cancellations must be made at least 12 hours prior to departure for eligible refunds." },
     ],
   },
 };
 
+// Wiring: Side links for the "Resource Hub" feel
+const relatedLinks = [
+  { label: "About Us", slug: "about" },
+  { label: "Help Center", slug: "help" },
+  { label: "Terms of Use", slug: "terms" },
+  { label: "Privacy Policy", slug: "privacy" },
+  { label: "Cancellation", slug: "cancellation" },
+];
+
 export default function InfoPage() {
   const { slug } = useParams();
   const navigate = useNavigate();
+
+  // WIRING: Reset scroll when slug changes
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [slug]);
+
   const page = content[slug] || {
-    title: "Page Not Found",
-    subtitle: "The requested footer page does not exist.",
+    title: "Resource Not Found",
+    subtitle: "The requested document could not be located.",
     sections: [],
+    icon: <ShieldAlert />
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] pb-20 pt-40">
-      <div className="mx-auto max-w-5xl px-6">
-        <button
-          onClick={() => navigate(-1)}
-          className="mb-8 flex items-center gap-2 text-sm font-bold text-slate-500 transition-colors hover:text-blue-600"
-        >
-          <ArrowLeft size={18} /> Back
-        </button>
+    <div className="min-h-screen bg-[#F8FAFC] pb-20 pt-24 md:pt-32">
+      <div className="mx-auto max-w-7xl px-6">
+        
+        {/* --- NAVIGATION BREADCRUMBS --- */}
+        <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-slate-400 mb-8">
+          <Link to="/" className="hover:text-blue-600 transition-colors">Home</Link>
+          <ChevronRight size={10} />
+          <span className="text-slate-900">Resources</span>
+          <ChevronRight size={10} />
+          <span className="text-blue-600">{page.title}</span>
+        </div>
 
-        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="overflow-hidden rounded-[2.5rem] border border-slate-100 bg-white shadow-sm">
-          <div className="bg-slate-900 px-8 py-10 text-white">
-            <div className="mb-4 inline-flex items-center gap-2 rounded-full bg-blue-500/10 px-3 py-1 text-xs font-black uppercase tracking-[0.2em] text-blue-300">
-              <ShieldCheck size={14} /> Footer Resource
-            </div>
-            <h1 className="text-4xl font-black tracking-tight">{page.title}</h1>
-            <p className="mt-3 max-w-2xl text-slate-300">{page.subtitle}</p>
-          </div>
+        <div className="grid lg:grid-cols-12 gap-12 items-start">
+          
+          {/* --- LEFT SIDEBAR: QUICK NAV --- */}
+          <aside className="lg:col-span-3 sticky top-32 hidden lg:block">
+            <div className="bg-white rounded-[2rem] border border-slate-200 p-6 shadow-sm">
+              <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 mb-6 px-2">Documentation</h3>
+              <nav className="space-y-1">
+                {relatedLinks.map((link) => (
+                  <Link
+                    key={link.slug}
+                    to={`/info/${link.slug}`}
+                    className={`flex items-center justify-between px-4 py-3 rounded-xl text-sm font-bold transition-all ${
+                      slug === link.slug 
+                        ? "bg-blue-600 text-white shadow-lg shadow-blue-200" 
+                        : "text-slate-500 hover:bg-slate-50 hover:text-blue-600"
+                    }`}
+                  >
+                    {link.label}
+                    {slug === link.slug && <ChevronRight size={14} />}
+                  </Link>
+                ))}
+              </nav>
 
-          <div className="space-y-8 px-8 py-10">
-            {page.sections.map((section) => (
-              <section key={section.heading} className="rounded-[1.75rem] border border-slate-100 bg-slate-50 p-6">
-                <h2 className="mb-3 flex items-center gap-2 text-xl font-black text-slate-900">
-                  <ChevronRight size={18} className="text-blue-600" />
-                  {section.heading}
-                </h2>
-                <p className="leading-relaxed text-slate-600">{section.body}</p>
-              </section>
-            ))}
-
-            {!page.sections.length && (
-              <div className="rounded-[1.75rem] border border-slate-100 bg-slate-50 p-6 text-slate-600">
-                This page is not available.
+              <div className="mt-8 pt-8 border-t border-slate-100">
+                 <div className="bg-slate-900 rounded-2xl p-5 text-white shadow-xl">
+                    <p className="text-[10px] font-black uppercase text-blue-400 mb-2">Need Help?</p>
+                    <p className="text-xs font-medium text-slate-400 leading-relaxed mb-4">Our support team is available 24/7 for travelers.</p>
+                    <a href="mailto:hello@nilgiristravel.com" className="flex items-center gap-2 text-xs font-black hover:text-blue-400 transition-colors">
+                      <Mail size={14} /> Contact us
+                    </a>
+                 </div>
               </div>
-            )}
-          </div>
-        </motion.div>
+            </div>
+          </aside>
+
+          {/* --- MAIN CONTENT AREA --- */}
+          <main className="lg:col-span-9">
+            <motion.div 
+              key={slug}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.4 }}
+            >
+              {/* Header Card */}
+              <div className="bg-white rounded-[2.5rem] border border-slate-200 shadow-sm overflow-hidden mb-8">
+                <div className="bg-slate-900 px-8 md:px-12 py-12 text-white relative overflow-hidden">
+                  <div className="absolute top-0 right-0 w-64 h-64 bg-blue-600/10 rounded-full blur-3xl -mr-20 -mt-20" />
+                  
+                  <div className="relative z-10">
+                    <div className="mb-6 w-12 h-12 rounded-2xl bg-blue-600 flex items-center justify-center text-white shadow-lg">
+                      {page.icon}
+                    </div>
+                    <h1 className="text-4xl md:text-5xl font-black tracking-tight mb-4">{page.title}</h1>
+                    <p className="text-lg text-slate-400 max-w-2xl leading-relaxed">{page.subtitle}</p>
+                  </div>
+                </div>
+
+                <div className="p-8 md:p-12 space-y-10">
+                  {page.sections.map((section, idx) => (
+                    <section key={idx} className="group">
+                      <h2 className="text-xl font-black text-slate-900 mb-4 flex items-center gap-3">
+                        <span className="w-1.5 h-6 bg-blue-600 rounded-full group-hover:scale-y-125 transition-transform" />
+                        {section.heading}
+                      </h2>
+                      <div className="bg-slate-50 rounded-[2rem] p-6 md:p-8 border border-slate-100 group-hover:border-blue-100 transition-colors">
+                        <p className="text-slate-600 leading-relaxed text-lg">{section.body}</p>
+                      </div>
+                    </section>
+                  ))}
+
+                  {/* Wiring for an empty state */}
+                  {!page.sections.length && (
+                    <div className="text-center py-20">
+                      <ShieldAlert size={48} className="mx-auto text-slate-200 mb-4" />
+                      <p className="text-slate-500 font-bold uppercase tracking-widest">Document Content Unavailable</p>
+                      <Link to="/" className="mt-6 inline-block text-blue-600 font-black hover:underline">Return to Home</Link>
+                    </div>
+                  )}
+                </div>
+
+                {/* Footer of the content card */}
+                <div className="bg-slate-50 px-8 md:px-12 py-6 border-t border-slate-100 flex flex-wrap justify-between items-center gap-4">
+                  <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Last updated: March 2026</p>
+                  <div className="flex gap-4">
+                    <button onClick={() => window.print()} className="text-[10px] font-black uppercase text-blue-600 hover:text-blue-700 flex items-center gap-1">
+                      <ExternalLink size={12} /> Print Document
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Mobile-only quick links */}
+              <div className="lg:hidden grid grid-cols-2 gap-3 mb-10">
+                 {relatedLinks.slice(0, 4).map(l => (
+                   <Link key={l.slug} to={`/info/${l.slug}`} className="bg-white p-4 rounded-2xl border border-slate-200 text-xs font-black uppercase text-slate-600 text-center">
+                      {l.label}
+                   </Link>
+                 ))}
+              </div>
+            </motion.div>
+          </main>
+        </div>
       </div>
     </div>
   );

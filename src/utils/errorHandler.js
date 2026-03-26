@@ -1,8 +1,10 @@
 /**
- * Comprehensive Error Handling System
- * Provides structured error handling, logging, and user-friendly messages
+ * Nilgiris Travel - Advanced Error Management System
+ * Provides centralized parsing, logging, and UI feedback wiring.
  */
+import { toast } from "sonner";
 
+// 1. Unified Error Class
 export class AppError extends Error {
   constructor(message, code = 'UNKNOWN_ERROR', statusCode = 500, details = {}) {
     super(message);
@@ -15,164 +17,117 @@ export class AppError extends Error {
 }
 
 /**
- * Parse API error responses
+ * 2. API PARSER WIRING
+ * Converts raw Axios/Fetch errors into standardized AppError objects.
  */
 export function parseApiError(error) {
-  // Axios error with response
+  if (error instanceof AppError) return error;
+
   if (error.response) {
     const { status, data } = error.response;
-    const message = data?.message || data?.error || 'An error occurred';
+    const message = data?.message || data?.error || 'Service request failed';
     const code = data?.code || `HTTP_${status}`;
 
-    return new AppError(message, code, status, {
+    return new AppError(message, code, status, { 
       url: error.config?.url,
-      method: error.config?.method,
-      response: data,
+      response: data 
     });
   }
 
-  // Network error
-  if (error.message === 'Network Error') {
+  if (error.message === 'Network Error' || error.code === 'ERR_NETWORK') {
     return new AppError(
-      'Network error. Please check your internet connection.',
+      'Cloud connection lost. Please check your internet.',
       'NETWORK_ERROR',
-      0,
-      { originalError: error.message }
+      0
     );
   }
 
-  // Timeout error
-  if (error.code === 'ECONNABORTED') {
+  if (error.code === 'ECONNABORTED' || error.message?.includes('timeout')) {
     return new AppError(
-      'Request timed out. Please try again.',
+      'The server is taking too long to respond. Try again.',
       'TIMEOUT_ERROR',
-      408,
-      { originalError: error.message }
+      408
     );
   }
 
-  // Generic error
   return new AppError(
-    error.message || 'An unexpected error occurred',
+    error.message || 'An unexpected technical glitch occurred',
     'UNKNOWN_ERROR',
-    500,
-    { originalError: error }
+    500
   );
 }
 
 /**
- * User-friendly error messages
- */
-export const errorMessages = {
-  NETWORK_ERROR: 'Connection error. Please check your internet.',
-  TIMEOUT_ERROR: 'Request timed out. Please try again.',
-  UNAUTHORIZED: 'Please sign in to continue.',
-  FORBIDDEN: 'You do not have permission to perform this action.',
-  NOT_FOUND: 'The requested resource was not found.',
-  VALIDATION_ERROR: 'Please check your input and try again.',
-  SERVER_ERROR: 'Server error. Please try again later.',
-  DUPLICATE_BOOKING: 'This booking already exists. Please check your bookings.',
-  INVALID_CREDENTIALS: 'Email or password is incorrect.',
-  EMAIL_EXISTS: 'This email is already registered.',
-  BOOKING_CLOSED: 'This booking is no longer available.',
-  PAYMENT_FAILED: 'Payment processing failed. Please try again.',
-  UNAVAILABLE: 'This service is temporarily unavailable.',
-};
-
-/**
- * Get user-friendly error message
- */
-export function getUserFriendlyMessage(error) {
-  if (error instanceof AppError) {
-    return errorMessages[error.code] || error.message;
-  }
-
-  const statusCode = error.response?.status;
-  switch (statusCode) {
-    case 400:
-      return errorMessages.VALIDATION_ERROR;
-    case 401:
-      return errorMessages.UNAUTHORIZED;
-    case 403:
-      return errorMessages.FORBIDDEN;
-    case 404:
-      return errorMessages.NOT_FOUND;
-    case 409:
-      return errorMessages.DUPLICATE_BOOKING;
-    case 500:
-    case 502:
-    case 503:
-      return errorMessages.SERVER_ERROR;
-    default:
-      return errorMessages.UNKNOWN_ERROR;
-  }
-}
-
-/**
- * Error logger for debugging
+ * 3. LOG ERROR (FIX: Added named export for client.js)
+ * Records error details in console during development.
  */
 export function logError(error, context = {}) {
-  const parsedError = parseApiError(error);
+  const parsed = parseApiError(error);
   
   if (import.meta.env.DEV) {
-    console.error('[ERROR]', {
-      code: parsedError.code,
-      message: parsedError.message,
-      statusCode: parsedError.statusCode,
-      context,
-      details: parsedError.details,
-      timestamp: parsedError.timestamp,
+    console.error(`[NILGIRIS-ERROR] Context: ${JSON.stringify(context)}`, {
+      message: parsed.message,
+      code: parsed.code,
+      details: parsed.details,
+      timestamp: parsed.timestamp
     });
   }
-
-  // You could send this to a logging service like Sentry, LogRocket, etc.
-  // sendToLoggingService(parsedError, context);
-
-  return parsedError;
+  
+  return parsed;
 }
 
 /**
- * Validate operation before execution
+ * 4. UI FEEDBACK WIRING (Toast Notifications)
  */
-export async function safeExecute(operation, fallback = null) {
+export function handleUIError(error, customTitle = "Action Failed") {
+  const parsed = logError(error);
+  
+  const isWarning = parsed.statusCode >= 400 && parsed.statusCode < 500;
+  
+  toast[isWarning ? 'warning' : 'error'](customTitle, {
+    description: parsed.message,
+    duration: 5000,
+    action: parsed.code === 'NETWORK_ERROR' ? {
+      label: 'Retry',
+      onClick: () => window.location.reload()
+    } : null
+  });
+
+  return parsed;
+}
+
+/**
+ * 5. SAFE EXECUTION WIRING
+ * Useful for non-critical operations (like analytics or pre-fetching).
+ */
+export async function safeExecute(operation, context = {}) {
   try {
     return await operation();
   } catch (error) {
-    logError(error);
-    return fallback;
+    logError(error, context);
+    return null;
   }
 }
 
 /**
- * Retry logic with exponential backoff
+ * 6. RETRY LOGIC (With Backoff)
  */
-export async function retryWithBackoff(
-  operation,
-  maxRetries = 3,
-  baseDelay = 1000
-) {
-  let lastError;
-
-  for (let attempt = 0; attempt < maxRetries; attempt++) {
-    try {
-      return await operation();
-    } catch (error) {
-      lastError = error;
-      if (attempt < maxRetries - 1) {
-        const delay = baseDelay * Math.pow(2, attempt);
-        await new Promise((resolve) => setTimeout(resolve, delay));
-      }
-    }
+export async function retryOperation(operation, retries = 3, delay = 1000) {
+  try {
+    return await operation();
+  } catch (error) {
+    if (retries <= 0) throw error;
+    await new Promise(resolve => setTimeout(resolve, delay));
+    return retryOperation(operation, retries - 1, delay * 2);
   }
-
-  throw lastError;
 }
 
+// Global Export Object
 export default {
   AppError,
   parseApiError,
-  getUserFriendlyMessage,
   logError,
+  handleUIError,
   safeExecute,
-  retryWithBackoff,
+  retryOperation
 };

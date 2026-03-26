@@ -1,92 +1,65 @@
 import apiClient from "./api/client";
 import { demoBookBus, demoGetBuses, demoGetBusSeats, isDemoMode } from "./demoService";
-import { validators } from "../utils/validators";
+import { validators, validateRouteSearch } from "../utils/validators";
 import { parseApiError, logError } from "../utils/errorHandler";
+import { toast } from "sonner";
 
 /**
- * Validate search parameters
+ * Nilgiris Travel - Master Bus Service
+ * Wires the Bus Search and Selection UI to the API or Demo Backend.
  */
-function validateSearchParams(filters) {
-  if (!filters.from || !filters.to) {
-    return {
-      valid: false,
-      message: "From and To locations are required",
-    };
-  }
-
-  const locCheck = validators.differentLocations(filters.from, filters.to);
-  if (!locCheck.valid) {
-    return locCheck;
-  }
-
-  return { valid: true };
-}
 
 /**
- * Get available buses
+ * 1. GET AVAILABLE BUSES
+ * Wired to: Bus.jsx (Search Button)
  */
 export async function getBuses(filters = {}) {
   try {
-    // Validate search parameters
-    const validation = validateSearchParams(filters);
-    if (!validation.valid) {
-      throw parseApiError({
-        response: {
-          status: 400,
-          data: { error: validation.message, code: "VALIDATION_ERROR" },
-        },
-      });
+    // A. Validation Wiring: Ensure route is valid before network call
+    const validationError = validateRouteSearch(filters.from, filters.to);
+    if (validationError) {
+      throw new Error(validationError);
     }
 
-    let response;
+    let data;
     if (isDemoMode) {
-      response = await demoGetBuses(filters);
+      // Use LocalStorage/Mock logic
+      data = await demoGetBuses(filters);
     } else {
-      const queryParams = new URLSearchParams();
-      queryParams.append("from", filters.from);
-      queryParams.append("to", filters.to);
-      if (filters.date) queryParams.append("date", filters.date);
+      // Real API Call
+      const params = new URLSearchParams();
+      params.append("from", filters.from);
+      params.append("to", filters.to);
+      if (filters.date) params.append("date", filters.date);
 
-      const apiResponse = await apiClient.get(`/buses?${queryParams.toString()}`);
-      response = apiResponse.data;
+      const response = await apiClient.get(`/buses?${params.toString()}`);
+      data = response.data;
     }
 
-    if (!Array.isArray(response)) {
-      return [];
+    if (!Array.isArray(data)) return [];
+
+    // B. Logic Wiring: Apply UI filters (AC, Sleeper, Sort)
+    let processedList = [...data];
+
+    if (filters.ac) {
+      processedList = processedList.filter(bus => bus.busType.toLowerCase().includes("a/c"));
+    }
+    if (filters.sleeper) {
+      processedList = processedList.filter(bus => bus.busType.toLowerCase().includes("sleeper"));
+    }
+    if (filters.rating) {
+      processedList = processedList.filter(bus => Number(bus.rating) >= filters.rating);
     }
 
-    // Apply additional filters if provided
-    let filtered = response;
-
-    if (filters.minPrice || filters.maxPrice) {
-      filtered = filtered.filter((bus) => {
-        const price = bus.price || 0;
-        if (filters.minPrice && price < filters.minPrice) return false;
-        if (filters.maxPrice && price > filters.maxPrice) return false;
-        return true;
-      });
-    }
-
-    if (filters.busType) {
-      filtered = filtered.filter((bus) =>
-        bus.busType?.toLowerCase().includes(filters.busType.toLowerCase())
-      );
-    }
-
-    if (filters.minRating !== undefined) {
-      filtered = filtered.filter((bus) => (Number(bus.rating) || 0) >= filters.minRating);
-    }
-
-    // Sort results
+    // C. Sorting Wiring
     if (filters.sortBy === "price") {
-      filtered.sort((a, b) => (a.price || 0) - (b.price || 0));
+      processedList.sort((a, b) => a.price - b.price);
     } else if (filters.sortBy === "rating") {
-      filtered.sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0));
-    } else if (filters.sortBy === "seats") {
-      filtered.sort((a, b) => (b.availableSeats || 0) - (a.availableSeats || 0));
+      processedList.sort((a, b) => Number(b.rating) - Number(a.rating));
     }
 
-    return JSON.parse(JSON.stringify(filtered));
+    return processedList;
+
   } catch (error) {
     const appError = parseApiError(error);
     logError(appError, { context: "getBuses", filters });
@@ -95,32 +68,24 @@ export async function getBuses(filters = {}) {
 }
 
 /**
- * Get bus seats/availability
+ * 2. GET BUS SEAT MAP
+ * Wired to: Bus.jsx (Select Seats Panel)
  */
 export async function getBusSeats(busId) {
   try {
-    if (!busId) {
-      throw parseApiError({
-        response: {
-          status: 400,
-          data: { error: "Bus ID is required", code: "VALIDATION_ERROR" },
-        },
-      });
-    }
+    if (!busId) throw new Error("Bus selection is required.");
 
-    let response;
+    let data;
     if (isDemoMode) {
-      response = await demoGetBusSeats(busId);
+      data = await demoGetBusSeats(busId);
     } else {
-      const apiResponse = await apiClient.get(`/buses/${busId}/seats`);
-      response = apiResponse.data;
+      const response = await apiClient.get(`/buses/${busId}/seats`);
+      data = response.data;
     }
 
-    if (!response) {
-      return { seats: {}, available: 0 };
-    }
+    // If API returns a single object { seats: [] }, flatten it for the UI
+    return Array.isArray(data) ? data : (data.seats || []);
 
-    return response;
   } catch (error) {
     const appError = parseApiError(error);
     logError(appError, { context: "getBusSeats", busId });
@@ -129,79 +94,26 @@ export async function getBusSeats(busId) {
 }
 
 /**
- * Book bus tickets
+ * 3. BOOK BUS TICKETS
+ * Note: In our current "Fully Wired" project, this is typically handled 
+ * by the createBooking() function in bookingService.js during checkout.
  */
 export async function bookBus(payload) {
   try {
-    // Validate booking data
-    if (!payload.busId) {
-      throw parseApiError({
-        response: {
-          status: 400,
-          data: { error: "Bus ID is required", code: "VALIDATION_ERROR" },
-        },
-      });
+    // Validation Wiring
+    if (!payload.busId || !payload.seats?.length) {
+      throw new Error("Invalid booking selection.");
     }
 
-    if (!payload.seats || payload.seats.length === 0) {
-      throw parseApiError({
-        response: {
-          status: 400,
-          data: { error: "At least one seat must be selected", code: "VALIDATION_ERROR" },
-        },
-      });
-    }
-
-    if (!payload.passenger || payload.passenger.length === 0) {
-      throw parseApiError({
-        response: {
-          status: 400,
-          data: { error: "Passenger details required", code: "VALIDATION_ERROR" },
-        },
-      });
-    }
-
-    // Validate each passenger
-    for (const passenger of payload.passenger) {
-      const nameValidation = validators.name(passenger.name);
-      if (!nameValidation.valid) {
-        throw parseApiError({
-          response: {
-            status: 400,
-            data: {
-              error: `Passenger name: ${nameValidation.message}`,
-              code: "VALIDATION_ERROR",
-            },
-          },
-        });
-      }
-
-      if (passenger.age !== undefined) {
-        const ageValidation = validators.numberRange(passenger.age, 1, 120);
-        if (!ageValidation.valid) {
-          throw parseApiError({
-            response: {
-              status: 400,
-              data: { error: `Invalid age for ${passenger.name}`, code: "VALIDATION_ERROR" },
-            },
-          });
-        }
-      }
-    }
-
-    let response;
+    let result;
     if (isDemoMode) {
-      response = await demoBookBus(payload);
+      result = await demoBookBus(payload);
     } else {
-      const apiResponse = await apiClient.post("/buses/book", payload);
-      response = apiResponse.data;
+      const response = await apiClient.post("/buses/book", payload);
+      result = response.data;
     }
 
-    if (!response || !response.bookingId) {
-      throw new Error("Invalid booking response");
-    }
-
-    return response;
+    return result;
   } catch (error) {
     const appError = parseApiError(error);
     logError(appError, { context: "bookBus", busId: payload.busId });
@@ -210,24 +122,17 @@ export async function bookBus(payload) {
 }
 
 /**
- * Get bus details
+ * 4. GET BUS DETAILS
  */
 export async function getBusDetails(busId) {
   try {
-    if (!busId) {
-      throw parseApiError({
-        response: {
-          status: 400,
-          data: { error: "Bus ID is required", code: "VALIDATION_ERROR" },
-        },
-      });
+    if (isDemoMode) {
+      const all = await demoGetBuses({});
+      return all.find(b => b.id === busId);
     }
-
     const response = await apiClient.get(`/buses/${busId}`);
     return response.data;
   } catch (error) {
-    const appError = parseApiError(error);
-    logError(appError, { context: "getBusDetails", busId });
-    throw appError;
+    throw parseApiError(error);
   }
 }

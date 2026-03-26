@@ -9,98 +9,87 @@ import {
 } from "./demoService";
 import { validators } from "../utils/validators";
 import { parseApiError, logError } from "../utils/errorHandler";
+import { toast } from "sonner";
 
 /**
- * Get featured properties
+ * Nilgiris Travel - Master Property Service
+ * Bridges the Hotels Catalog and Details UI to the Data Layer.
+ */
+
+// --- INTERNAL DATA MAPPER ---
+// Ensures UI components always get the same key names
+const normalizeProperty = (p) => ({
+  ...p,
+  id: p.id || p._id,
+  title: p.name || p.title,
+  price: Number(p.priceFrom || p.price || 0),
+  image: p.imageUrl || p.image || "https://images.unsplash.com/photo-1566073771259-6a8506099945",
+  rating: Number(p.rating || 0),
+  reviews: Number(p.reviewCount || p.reviews || 0),
+  location: p.location || "Nilgiris",
+  amenities: Array.isArray(p.amenities) ? p.amenities : []
+});
+
+/**
+ * 1. GET FEATURED PROPERTIES
+ * Wired to: Home.jsx (Featured Stays Section)
  */
 export async function getFeaturedProperties(limit = 6) {
   try {
-    let response;
+    let data;
     if (isDemoMode) {
-      response = await demoGetFeaturedProperties();
+      data = await demoGetFeaturedProperties();
     } else {
-      const apiResponse = await apiClient.get("/properties/featured", {
-        params: { limit },
-      });
-      response = apiResponse.data;
+      const response = await apiClient.get("/properties/featured", { params: { limit } });
+      data = response.data;
     }
-
-    if (!Array.isArray(response)) {
-      return [];
-    }
-
-    return response.slice(0, limit);
+    
+    return (data || []).slice(0, limit).map(normalizeProperty);
   } catch (error) {
-    const appError = parseApiError(error);
-    logError(appError, { context: "getFeaturedProperties" });
-    throw appError;
+    throw parseApiError(error);
   }
 }
 
 /**
- * Get all properties with filtering
+ * 2. GET ALL PROPERTIES (With Advanced Filtering)
+ * Wired to: Hotels.jsx (Main Catalog)
  */
 export async function getProperties(filters = {}) {
   try {
-    let response;
+    let data;
     if (isDemoMode) {
-      response = await demoGetProperties();
+      data = await demoGetProperties();
     } else {
-      const queryParams = new URLSearchParams();
-      if (filters.location) queryParams.append("location", filters.location);
-      if (filters.type) queryParams.append("type", filters.type);
-      if (filters.minPrice) queryParams.append("minPrice", filters.minPrice);
-      if (filters.maxPrice) queryParams.append("maxPrice", filters.maxPrice);
+      const params = new URLSearchParams();
+      if (filters.location) params.append("location", filters.location);
+      if (filters.type && filters.type !== "All") params.append("type", filters.type);
+      if (filters.minPrice) params.append("minPrice", filters.minPrice);
+      if (filters.maxPrice) params.append("maxPrice", filters.maxPrice);
 
-      const apiResponse = await apiClient.get(
-        `/properties${queryParams.toString() ? `?${queryParams.toString()}` : ""}`
-      );
-      response = apiResponse.data;
+      const response = await apiClient.get(`/properties?${params.toString()}`);
+      data = response.data;
     }
 
-    if (!Array.isArray(response)) {
-      return [];
+    if (!Array.isArray(data)) return [];
+
+    // --- CLIENT-SIDE LOGIC WIRING ---
+    // Handle specific filtering if API is generic
+    let processed = data.map(normalizeProperty);
+
+    if (filters.rating) {
+      processed = processed.filter(p => p.rating >= Number(filters.rating));
     }
 
-    // Apply additional filters
-    let filtered = response;
-
-    if (filters.location) {
-      filtered = filtered.filter((prop) =>
-        prop.location?.toLowerCase().includes(filters.location.toLowerCase())
-      );
+    // Sort Wiring
+    if (filters.sortBy === "Price: Low to High") {
+      processed.sort((a, b) => a.price - b.price);
+    } else if (filters.sortBy === "Price: High to Low") {
+      processed.sort((a, b) => b.price - a.price);
+    } else if (filters.sortBy === "Top Rated") {
+      processed.sort((a, b) => b.rating - a.rating);
     }
 
-    if (filters.type) {
-      filtered = filtered.filter(
-        (prop) =>
-          prop.type && prop.type.toLowerCase() === filters.type.toLowerCase()
-      );
-    }
-
-    if (filters.minPrice || filters.maxPrice) {
-      filtered = filtered.filter((prop) => {
-        const price = prop.priceFrom || 0;
-        if (filters.minPrice && price < filters.minPrice) return false;
-        if (filters.maxPrice && price > filters.maxPrice) return false;
-        return true;
-      });
-    }
-
-    if (filters.minRating !== undefined) {
-      filtered = filtered.filter((prop) => (prop.rating || 0) >= filters.minRating);
-    }
-
-    // Sort results
-    if (filters.sortBy === "price-asc") {
-      filtered.sort((a, b) => (a.priceFrom || 0) - (b.priceFrom || 0));
-    } else if (filters.sortBy === "price-desc") {
-      filtered.sort((a, b) => (b.priceFrom || 0) - (a.priceFrom || 0));
-    } else if (filters.sortBy === "rating") {
-      filtered.sort((a, b) => (b.rating || 0) - (a.rating || 0));
-    }
-
-    return JSON.parse(JSON.stringify(filtered));
+    return processed;
   } catch (error) {
     const appError = parseApiError(error);
     logError(appError, { context: "getProperties", filters });
@@ -109,133 +98,72 @@ export async function getProperties(filters = {}) {
 }
 
 /**
- * Get property by ID
+ * 3. GET PROPERTY BY ID
+ * Wired to: Details.jsx
  */
 export async function getPropertyById(id) {
   try {
-    if (!id) {
-      throw parseApiError({
-        response: {
-          status: 400,
-          data: { error: "Property ID is required", code: "VALIDATION_ERROR" },
-        },
-      });
-    }
+    if (!id) throw new Error("Reference ID is missing.");
 
-    let response;
+    let data;
     if (isDemoMode) {
-      response = await demoGetPropertyById(id);
+      data = await demoGetPropertyById(id);
     } else {
-      const apiResponse = await apiClient.get(`/properties/${id}`);
-      response = apiResponse.data;
+      const response = await apiClient.get(`/properties/${id}`);
+      data = response.data;
     }
 
-    if (!response) {
-      throw parseApiError({
-        response: {
-          status: 404,
-          data: { error: "Property not found", code: "NOT_FOUND" },
-        },
-      });
-    }
-
-    return JSON.parse(JSON.stringify(response));
+    if (!data) throw new Error("Property not found.");
+    return normalizeProperty(data);
   } catch (error) {
-    const appError = parseApiError(error);
-    logError(appError, { context: "getPropertyById", id });
-    throw appError;
+    throw parseApiError(error);
   }
 }
 
 /**
- * Create property
+ * 4. CREATE PROPERTY
+ * Wired to: PartnerDashboard.jsx (List Property Form)
  */
 export async function createProperty(payload) {
   try {
-    // Validate property data
-    if (!payload.name || payload.name.trim().length < 3) {
-      throw parseApiError({
-        response: {
-          status: 400,
-          data: { error: "Property name must be at least 3 characters", code: "VALIDATION_ERROR" },
-        },
-      });
-    }
+    // Validation Wiring
+    if (!payload.name || payload.name.length < 3) throw new Error("Enter a valid property name.");
+    if (!payload.priceFrom || payload.priceFrom <= 0) throw new Error("Please set a valid base price.");
 
-    const locationValidation = validators.location(payload.location);
-    if (!locationValidation.valid) {
-      throw locationValidation;
-    }
-
-    if (!payload.type) {
-      throw parseApiError({
-        response: {
-          status: 400,
-          data: { error: "Property type is required", code: "VALIDATION_ERROR" },
-        },
-      });
-    }
-
-    if (!payload.description || payload.description.trim().length < 10) {
-      throw parseApiError({
-        response: {
-          status: 400,
-          data: { error: "Description must be at least 10 characters", code: "VALIDATION_ERROR" },
-        },
-      });
-    }
-
-    const priceValidation = validators.amount(payload.priceFrom);
-    if (!priceValidation.valid) {
-      throw priceValidation;
-    }
-
-    let response;
+    let result;
     if (isDemoMode) {
-      response = await demoCreateProperty(payload);
+      result = await demoCreateProperty(payload);
     } else {
-      const apiResponse = await apiClient.post("/properties", payload);
-      response = apiResponse.data;
+      const response = await apiClient.post("/properties", payload);
+      result = response.data;
     }
 
-    if (!response || !response.id) {
-      throw new Error("Invalid property creation response");
-    }
-
-    return response;
+    toast.success("Property listed successfully!", {
+      description: "It will appear in search results once verified."
+    });
+    return normalizeProperty(result);
   } catch (error) {
     const appError = parseApiError(error);
-    logError(appError, { context: "createProperty", name: payload.name });
+    toast.error(appError.message);
     throw appError;
   }
 }
 
 /**
- * Delete property
+ * 5. DELETE PROPERTY
+ * Wired to: PartnerDashboard.jsx (Property Table)
  */
 export async function deleteProperty(id) {
   try {
-    if (!id) {
-      throw parseApiError({
-        response: {
-          status: 400,
-          data: { error: "Property ID is required", code: "VALIDATION_ERROR" },
-        },
-      });
-    }
-
-    let response;
     if (isDemoMode) {
-      response = await demoDeleteProperty(id);
+      await demoDeleteProperty(id);
     } else {
-      const apiResponse = await apiClient.delete(`/properties/${id}`);
-      response = apiResponse.data;
+      await apiClient.delete(`/properties/${id}`);
     }
-
-    return response;
+    toast.success("Listing removed.");
+    return true;
   } catch (error) {
-    const appError = parseApiError(error);
-    logError(appError, { context: "deleteProperty", id });
-    throw appError;
+    toast.error("Could not remove property.");
+    throw parseApiError(error);
   }
 }

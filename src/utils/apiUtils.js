@@ -1,187 +1,126 @@
 /**
- * API Request/Response Utilities
- * Handles API operations with retry logic and error handling
+ * Nilgiris Travel - Master API Utilities
+ * Wires the Network Layer with Security, Caching, and Auth logic.
  */
-
-import { retryWithBackoff, safeExecute, parseApiError } from './errorHandler';
 
 /**
- * Build query parameters for API requests
+ * 1. DYNAMIC HEADER BUILDER
+ * Automatically attaches Auth Tokens and Versioning.
  */
-export function buildQueryParams(params) {
-  if (!params || Object.keys(params).length === 0) {
-    return '';
-  }
-
-  const filtered = Object.entries(params)
-    .filter(([, value]) => value !== null && value !== undefined && value !== '')
-    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
-    .join('&');
-
-  return filtered ? `?${filtered}` : '';
-}
-
-/**
- * Format API headers with security
- */
-export function buildHeaders(options = {}) {
+export function buildHeaders(customHeaders = {}) {
+  const token = localStorage.getItem("token");
+  
   const headers = {
-    'Content-Type': 'application/json',
-    'X-Requested-With': 'XMLHttpRequest',
-    ...options,
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+    "X-Requested-With": "XMLHttpRequest",
+    ...customHeaders,
   };
 
-  // Add version header for API compatibility
-  if (import.meta.env.VITE_API_VERSION) {
-    headers['X-API-Version'] = import.meta.env.VITE_API_VERSION;
+  // WIRING: Attach Bearer Token if user is logged in
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
   }
 
-  // Add client info for debugging
-  if (import.meta.env.DEV) {
-    headers['X-Client-Version'] = import.meta.env.VITE_APP_VERSION || '1.0.0';
-  }
+  // App Metadata
+  headers["X-Client-Platform"] = "NilgirisTravel-Web";
+  headers["X-Client-Version"] = "1.0.4";
 
   return headers;
 }
 
 /**
- * Sanitize API response data
+ * 2. SMART QUERY BUILDER
+ * Converts objects to URL strings, cleaning up empty values.
  */
-export function sanitizeResponse(data) {
-  if (!data) return null;
-
-  // Remove sensitive fields
-  const sensitiveFields = ['password', 'token', 'secret', 'apiKey'];
+export function buildQueryParams(params) {
+  if (!params) return "";
   
-  const sanitize = (obj) => {
-    if (typeof obj !== 'object' || obj === null) return obj;
-    
-    if (Array.isArray(obj)) {
-      return obj.map(sanitize);
+  const searchParams = new URLSearchParams();
+  
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "") {
+      searchParams.append(key, value);
     }
+  });
 
-    const sanitized = {};
-    for (const [key, value] of Object.entries(obj)) {
-      if (sensitiveFields.some((field) => key.toLowerCase().includes(field.toLowerCase()))) {
-        continue;
-      }
-      sanitized[key] = sanitize(value);
-    }
-    return sanitized;
-  };
-
-  return sanitize(data);
+  const query = searchParams.toString();
+  return query ? `?${query}` : "";
 }
 
 /**
- * Handle paginated API responses
+ * 3. RESPONSE CACHE ENGINE
+ * Prevents unnecessary API calls to static data (like Hotel Lists).
  */
-export function parsePaginatedResponse(response) {
-  return {
-    items: response.data || response,
-    total: response.total || response.length || 0,
-    page: response.page || 1,
-    pageSize: response.pageSize || response.data?.length || 0,
-    hasMore: response.hasMore || false,
-  };
-}
-
-/**
- * Cache API responses
- */
-class ResponseCache {
+class ApiCacheEngine {
   constructor() {
     this.cache = new Map();
-    this.timeouts = new Map();
+    this.expires = new Map();
   }
 
   get(key) {
+    if (this.expires.has(key) && Date.now() > this.expires.get(key)) {
+      this.delete(key);
+      return null;
+    }
     return this.cache.get(key);
   }
 
-  set(key, value, ttl = 5 * 60 * 1000) {
-    this.cache.set(key, value);
+  set(key, data, ttl = 300000) { // Default 5 mins
+    this.cache.set(key, data);
+    this.expires.set(key, Date.now() + ttl);
+  }
 
-    // Clear existing timeout
-    if (this.timeouts.has(key)) {
-      clearTimeout(this.timeouts.get(key));
-    }
-
-    // Set new timeout
-    const timeout = setTimeout(() => {
-      this.cache.delete(key);
-      this.timeouts.delete(key);
-    }, ttl);
-
-    this.timeouts.set(key, timeout);
+  delete(key) {
+    this.cache.delete(key);
+    this.expires.delete(key);
   }
 
   clear() {
     this.cache.clear();
-    this.timeouts.forEach((timeout) => clearTimeout(timeout));
-    this.timeouts.clear();
-  }
-
-  has(key) {
-    return this.cache.has(key);
+    this.expires.clear();
   }
 }
 
-export const apiCache = new ResponseCache();
+export const apiCache = new ApiCacheEngine();
 
 /**
- * Make cached API request
+ * 4. SECURITY SANITIZER
+ * Removes sensitive fields from outgoing payloads to prevent leaks.
  */
-export async function cachedRequest(
-  key,
-  requestFn,
-  ttl = 5 * 60 * 1000
-) {
-  if (apiCache.has(key)) {
-    return apiCache.get(key);
-  }
+export function sanitizePayload(data) {
+  if (!data || typeof data !== "object") return data;
 
-  const result = await requestFn();
-  apiCache.set(key, result, ttl);
-  return result;
+  const forbidden = ["password", "confirmPassword", "cvv", "otp"];
+  const sanitized = { ...data };
+
+  forbidden.forEach(key => {
+    if (key in sanitized) delete sanitized[key];
+  });
+
+  return sanitized;
 }
 
 /**
- * Retry API request
+ * 5. PAGINATION PARSER
+ * Standardizes API responses for Catalog components.
  */
-export async function retryRequest(requestFn, maxRetries = 3) {
-  return retryWithBackoff(requestFn, maxRetries);
-}
-
-/**
- * Safe API request wrapper
- */
-export async function safeApiRequest(requestFn) {
-  return safeExecute(requestFn, null);
-}
-
-/**
- * Batch API requests
- */
-export async function batchRequests(requests, ignoreErrors = false) {
-  if (ignoreErrors) {
-    const results = await Promise.allSettled(requests.map((req) => req()));
-    return results.map((result) =>
-      result.status === 'fulfilled' ? result.value : null
-    );
-  }
-
-  return Promise.all(requests.map((req) => req()));
+export function formatListResponse(response) {
+  const data = response?.data || response;
+  return {
+    items: Array.isArray(data) ? data : (data.items || []),
+    meta: {
+      total: data.total || data.length || 0,
+      page: data.page || 1,
+      hasMore: !!data.nextPage
+    }
+  };
 }
 
 export default {
-  buildQueryParams,
   buildHeaders,
-  sanitizeResponse,
-  parsePaginatedResponse,
+  buildQueryParams,
   apiCache,
-  cachedRequest,
-  retryRequest,
-  safeApiRequest,
-  batchRequests,
+  sanitizePayload,
+  formatListResponse
 };
